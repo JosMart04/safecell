@@ -55,3 +55,47 @@ demo-qnx: check-env test-host build-qnx
 
 verify-replay:
 	@bash tools/verification/verify-replay.sh
+
+NATIVE := build/h2/bin
+NATIVE_FLAGS := -Vgcc_ntox86_64 -std=gnu11 -Wall -Wextra -Werror -O2 -Isrc/core -Isrc/qnx
+NATIVE_HEADERS := $(HEADERS) src/core/sc_pair.h src/qnx/sc_ipc.h src/qnx/sc_format.h
+PROGRAMS := supervisor acq heartbeat ctl recorder statusfs probe
+vpath sc_%.c $(wildcard src/qnx/*/) tests/integration
+
+.PHONY: native prepare-h2 test-h2 dashboard web-build web-install
+native: $(addprefix $(NATIVE)/sc-,$(PROGRAMS))
+
+$(NATIVE)/sc-%: sc_%.c $(CORE) $(NATIVE_HEADERS) Makefile
+	@mkdir -p $(@D)
+	$(QCC) $(NATIVE_FLAGS) $< $(CORE) $(if $(filter supervisor,$*),-lsecpol) -o $@
+
+build/host/replicate: tests/integration/replicate.c $(CORE) $(HEADERS) src/core/sc_pair.h Makefile
+	@mkdir -p $(@D)
+	$(HOST_CC) $(WARN) $< $(CORE) -o $@
+
+prepare-h2: native build/host/replicate
+	python3 tools/qnx/native.py prepare
+
+test-h2: native build/host/replicate
+	python3 tools/qnx/native.py test
+
+web-install:
+	python3 -m venv .venv
+	.venv/bin/pip install -r host/api/requirements.txt
+	npm --prefix web ci --ignore-scripts
+
+web-build:
+	npm --prefix web run build
+
+dashboard: native web-build
+	.venv/bin/python tools/qnx/native.py serve
+
+.PHONY: test-web verify-dashboard stop-dashboard
+test-web: web-build
+	.venv/bin/python -m unittest discover -s tests/integration -p 'test_*.py'
+
+verify-dashboard:
+	.venv/bin/python tests/integration/dashboard.py
+
+stop-dashboard:
+	python3 tools/qnx/native.py stop

@@ -64,7 +64,7 @@ def configuration():
 
 
 @contextmanager
-def snapshot(image, port):
+def snapshot(image, port, *, native=False):
     # Keep the foreground process handle. Never search for or stop unrelated VMs.
     args = [
         "qemu-system-x86_64", "-name", "safecell-replay",
@@ -76,8 +76,12 @@ def snapshot(image, port):
         "-object", "rng-random,filename=/dev/urandom,id=rng0", "-device", "virtio-rng-pci,rng=rng0",
         "-display", "none", "-monitor", "none", "-serial", "file:build/console.log",
     ]
+    if native:
+        args[2] = "safecell-native"
+        args[-1] = "file:build/h2/console.log"
+        args.extend(["-serial", "null"])  # Isolated virtual UART for policy test N6.
     print(f"Booting a disposable QNX snapshot on loopback port {port}", flush=True)
-    with open("build/qemu.log", "wb") as log:
+    with open("build/h2/qemu.log" if native else "build/qemu.log", "wb") as log:
         vm = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=log, stderr=log)
         try:
             yield vm
@@ -89,7 +93,7 @@ def snapshot(image, port):
                 except subprocess.TimeoutExpired:
                     vm.kill()
                     vm.wait()
-            print("Replay VM stopped")
+            print("Snapshot VM stopped")
 
 
 def wait_for_guest(vm, ssh):
@@ -114,14 +118,18 @@ def wait_for_guest(vm, ssh):
     raise GuestError("Guest SSH unavailable after 150 seconds. Inspect build/console.log and build/qemu.log")
 
 
-def run_guest(image, hosts, key, port):
-    common = [
+def ssh_options(hosts, key):
+    return [
         "-F", "/dev/null", "-i", str(key),
         "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", "ConnectTimeout=4",
         "-o", "StrictHostKeyChecking=yes", "-o", "UpdateHostKeys=no",
         "-o", f'UserKnownHostsFile="{hosts}"', "-o", "GlobalKnownHostsFile=/dev/null",
         "-o", "LogLevel=ERROR",
     ]
+
+
+def run_guest(image, hosts, key, port):
+    common = ssh_options(hosts, key)
     ssh = ["ssh", "-T", *common, "-p", str(port), DEST]
     remote = "/tmp/sc-" + secrets.token_hex(8)
     with snapshot(image, port) as vm:

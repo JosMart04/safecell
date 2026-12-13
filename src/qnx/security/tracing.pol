@@ -1,0 +1,10 @@
+# Only the diagnostic collector configures the kernel tracer.
+type sc_trace_t;
+allow user_root_t self:ability {
+    settypeid:sc_trace_t
+};
+allow sc_trace_t self:ability {
+    prot_exec
+    map_fixed
+    trace
+};

@@ -1,0 +1,80 @@
+class safecell {
+    sample
+    heartbeat
+    command
+    observe
+};
+
+# === Rules for type sc_acq_t ============
+allow sc_acq_t self:ability {
+    prot_exec
+    map_fixed
+    channel_connect:sc_supervisor_t
+};
+allow sc_acq_t sc_supervisor_t__run:safecell {
+    sample
+};
+
+# === Rules for type sc_heartbeat_t ============
+allow sc_heartbeat_t self:ability {
+    prot_exec
+    map_fixed
+    channel_connect:sc_supervisor_t
+};
+allow sc_heartbeat_t sc_supervisor_t__run:safecell {
+    heartbeat
+};
+
+# === Rules for type sc_netcam_t ============
+allow sc_netcam_t self:ability {
+    prot_exec
+    map_fixed
+};
+
+# === Rules for type sc_operator_t ============
+allow sc_operator_t self:ability {
+    prot_exec
+    map_fixed
+    channel_connect:sc_supervisor_t
+};
+allow sc_operator_t sc_supervisor_t__run:safecell {
+    command
+    observe
+};
+
+# === Rules for type sc_recorder_t ============
+allow sc_recorder_t self:ability {
+    prot_exec
+    map_fixed
+    channel_connect:sc_supervisor_t
+};
+allow sc_recorder_t sc_supervisor_t__run:safecell {
+    observe
+};
+
+# === Rules for type sc_statusfs_t ============
+allow_attach sc_statusfs_t {
+    /dev/safecell/status
+};
+allow sc_statusfs_t self:ability {
+    pathspace
+    prot_exec
+    map_fixed
+    public_channel
+    channel_connect:sc_supervisor_t
+};
+allow sc_statusfs_t sc_supervisor_t__run:safecell {
+    observe
+};
+
+# === Rules for type sc_supervisor_t ============
+allow_attach sc_supervisor_t {
+    /dev/name/local/safecell
+};
+allow sc_supervisor_t self:ability {
+    prot_exec
+    map_fixed
+    public_channel
+    settypeid:sc_supervisor_t__run
+};
+derive_type sc_supervisor_t run sc_supervisor_t__run;

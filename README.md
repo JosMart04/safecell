@@ -2,11 +2,13 @@
 
 **What happens when a sensor process is alive, but its data is dead?**
 
-[Run the QNX demo](#run-the-qnx-demo) · [Inspect the evidence](docs/qnx-evidence.md) · [Review the tests](docs/testing.md) · [MIT license](LICENSE)
+[Open the QNX console](#native-qnx-console) · [Run the replay](#run-the-qnx-demo) · [Inspect the evidence](docs/qnx-evidence.md) · [MIT license](LICENSE)
 
 SafeCell is a workshop training demonstrator for the QNX Global Hackathon 2026, Robotics & Medical. An instructor can replay a failed acquisition, see exactly when permission was withdrawn, and show why recovery requires two deliberate actions.
 
-**H1 · Deterministic replay** runs the same C99 decision engine on a Linux host and inside QNX OS 8.0 on QEMU. The clock is simulated. The program has no physical outputs and requires no sensors.
+**H2 · Native QNX simulation** runs a supervisor, acquisition process, heartbeat, operator and read-only observers on QNX OS 8.0 under QEMU. Stop both sources and a monotonic timer still withdraws permission. Inspect the incident in a local browser, replay the decisions and export the evidence. No hardware or cloud service is required.
+
+**H1 · Deterministic replay** runs the same C99 decision engine with an injected clock on the host and in QNX. Its nine scenarios provide a repeatable baseline.
 
 ## The problem
 
@@ -38,6 +40,22 @@ make test-host
 
 This verifies the input fixture, exercises the C reader and compares every decision with the frozen oracle. The full results are in `build/host.csv`.
 
+## Native QNX console
+
+Use Ubuntu 24.04 or WSL2, your licensed QNX SDP 8.0, QEMU, OpenSSH, Python 3.12 with venv, Node 22 and npm. Follow the [H2 setup and test guide](docs/native.md) for the private guest key and prerequisites. Start in the repository root.
+
+```bash
+source "$HOME/qnx800/qnxsdp-env.sh"
+make web-install
+make prepare-h2   # once per private image pair
+make test-h2
+make dashboard
+```
+
+Open [127.0.0.1:8088](http://127.0.0.1:8088/). Wait for **Frozen capture**, then choose **Fault lab → Frozen capture → Review capture**. The cursor starts at the lock. Step from **Last renewal** to **Lock**, **New sample**, **Reset** and **Restart**. Try **Total silence** to compare the decisions when both sources pause. The scripted operator sends separate commands in QNX. Browser playback never controls the supervisor.
+
+Run `make verify-dashboard` in a second terminal to check the live stream, both recoveries and both export formats. Use Ctrl+C or `make stop-dashboard` to stop the simulation.
+
 ## Run the QNX demo
 
 Use your own licensed [QNX SDP 8.0 installation](https://www.qnx.com/developers/docs/qnxeverywhere/introduction.html), QEMU x86_64, OpenSSH client tools and a **private copy** of a QNX image. Follow the [one-time VM setup](docs/qnx-setup.md) to create the copy and pin its SSH identity.
@@ -65,6 +83,9 @@ Use `make build-qnx` to cross-compile without booting. Use `make verify-replay` 
 
 | What to inspect | Where to look |
 | --- | --- |
+| Native supervisor | [QNX IPC and pulses](src/qnx/supervisor/sc_supervisor.c), [role policy](src/qnx/security/safecell.pol) and [kernel trace verification](tools/qnx/verify_native.py) |
+| Observer isolation | [Read-only resource manager](src/qnx/statusfs/sc_statusfs.c), [history consumer](src/qnx/recorder/sc_recorder.c) and [local dashboard service](host/api/server.py) |
+| Fault injection | [Guest scenario](tools/qnx/session.sh) and [IPC probes](tests/integration/sc_probe.c) |
 | Target compilation | [Makefile](Makefile) uses `qcc -Vgcc_ntox86_64 -std=c99` |
 | Execution inside QNX | [Guest runner](tools/qnx/guest.py) verifies the OS, transfers two files and invokes `./sc-replay inputs.csv` |
 | Decision logic | [sc_step](src/core/sc_core.c) evaluates expiry before each event. [replay](src/replay/sc_replay.c) feeds both policies the same timestamp |
@@ -81,7 +102,7 @@ Use `make build-qnx` to cross-compile without booting. Use `make verify-replay` 
          └──── expected decisions ──────────────────────────────── verifier
 ```
 
-Only the executable and input columns reach the guest. Every new case initializes two independent contexts. Within a case, file order breaks ties between equal timestamps. The replay engine never consults the expected decisions.
+For H1, only the executable and input columns reach the guest. Every new case initializes two independent contexts. Within a case, file order breaks ties between equal timestamps. The replay engine never consults the expected decisions.
 
 The [nine scenarios](tests/fixtures/acceptance.csv) cover startup, periodic input, replayed samples, deadline boundaries, silence, malformed acquisition events, manual stops, reconnection and reversal. See [testing and the CSV contract](docs/testing.md) for negative tests and custom inputs.
 
@@ -89,7 +110,7 @@ The [nine scenarios](tests/fixtures/acceptance.csv) cover startup, periodic inpu
 
 The team created the decision core and scenarios in December 2026. H1 packages the original core with stricter input handling, independent regression checks and a reproducible QNX runner. [Design history](docs/decisions/0001-replay.md) records what was retained and why.
 
-This release covers deterministic incident replay. Autonomous kernel pulses, native IPC supervision, security policy integration, a dashboard, camera inference, sensor fusion and physical controller validation belong to subsequent milestones. All H1 events, including `TICK`, are file inputs. SafeCell is an educational prototype. It must never be used to protect people or operate machinery.
+H2 integrates the team's QNX isolation, trace and IPC experiments. [Integration decisions](docs/decisions/0002-native.md) explain which parts changed. All H1 events, including `TICK`, are file inputs. H2 uses simulated sources and real QNX timer pulses. Camera inference, sensor fusion, an ESP32 and physical controller validation remain future work. SafeCell is an educational prototype. It must never be used to protect people or operate machinery.
 
 ## Third-party dependencies and license
 

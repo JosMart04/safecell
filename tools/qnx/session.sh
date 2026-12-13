@@ -1,0 +1,174 @@
+#!/bin/sh
+# Run only in the isolated guest. The browser never runs a command.
+set -e
+mode=$1
+ctl() { on -T sc_operator_t ./sc-ctl "$@"; }
+readout() { cat /dev/safecell/status; }
+record() { on -T sc_recorder_t -p 10 ./sc-recorder "$@"; }
+arm() { ctl RESET; ctl START; }
+start_acq() {
+    on -T sc_acq_t -p 15 ./sc-acq "$1" > acq.log 2>&1 &
+    acq=$!
+    sleep 0.4
+}
+check() {
+    line=$(readout)
+    for field in "$@"; do
+        case "$line" in *"$field"*) ;; *) echo "Expected $field in $line"; exit 1;; esac
+    done
+}
+deny() {
+    if "$@" > deny.log 2>&1; then echo "Unexpected success"; exit 1; fi
+    grep 'Operation not permitted' deny.log
+}
+
+on -T sc_netcam_t ./sc-probe idle
+if [ "$mode" = test ]; then
+    on -T sc_acq_t ./sc-probe name
+    ./sc-probe name
+    echo "PASS N1 registration"
+fi
+on -T sc_supervisor_t -p 20 ./sc-supervisor > supervisor.log 2>&1 &
+supervisor=$!
+sleep 0.6
+grep 'sc_supervisor_t -> sc_supervisor_t__run' supervisor.log >&2 || { cat supervisor.log >&2; exit 1; }
+on -T sc_statusfs_t -p 10 ./sc-statusfs > status.log 2>&1 &
+observer=$!
+on -T sc_heartbeat_t -p 15 ./sc-heartbeat > heartbeat.log 2>&1 &
+heartbeat=$!
+sleep 0.4
+check '"reason":"BOOT"' '"permit":0'
+
+if [ "$mode" = serve ]; then
+    # Refuse a learning image even if the startup type looks correct.
+    if ./sc-ctl status > /dev/null 2>&1; then exit 1; fi
+    start_acq 1
+    (
+        while :; do
+            arm
+            sleep 4
+            kill -USR1 "$acq"
+            sleep 2.4
+            kill -USR2 "$acq"
+            sleep 0.6
+            ctl RESET
+            sleep 0.7
+            ctl START
+            sleep 4
+            kill -STOP "$acq" "$heartbeat"
+            sleep 2
+            kill -CONT "$acq" "$heartbeat"
+            sleep 1
+        done
+    ) > /dev/null 2>&1 &
+    record --follow
+    exit
+fi
+
+echo "PASS S0 locked at boot"
+./sc-probe deadlines
+on -T sc_operator_t ./sc-probe contract
+on -T sc_acq_t -p 15 ./sc-probe samples > sample.log 2>&1 &
+probe=$!
+sleep 0.4
+ready=$(ctl RESET)
+case "$ready" in *'"b":"READY"'*) ;; *) echo "S1 reset failed $ready"; cat sample.log; exit 1;; esac
+# Check the correlated reply. The producer injects its fault immediately
+# after receiving its first renewal, before a separate reader may run.
+running=$(ctl START)
+case "$running" in *'"b":"RUNNING"'*'"permit":1'*) ;; *) echo "S1 start failed $running"; cat sample.log; exit 1;; esac
+echo "PASS S1 explicit start"
+wait "$probe" || { cat sample.log; exit 1; }
+cat sample.log
+sleep 0.2
+check '"reason":"SOURCE_LOST"' '"first":"STALE"'
+ctl SESSION 2 > /dev/null
+start_acq 2
+arm > /dev/null
+kill -STOP "$acq"
+sleep 0.4
+check '"b":"LOCKED"' '"a":"RUNNING"' '"reason":"STALE"' '"permit":0'
+kill -CONT "$acq"
+sleep 0.2
+ctl START > /dev/null
+check '"b":"LOCKED"'
+echo "PASS S2 heartbeat survives frozen acquisition, restart refused"
+arm > /dev/null
+kill -USR1 "$acq"
+sleep 0.4
+check '"a":"RUNNING"' '"reason":"STALE"'
+kill -USR2 "$acq"
+sleep 0.3
+arm > /dev/null
+check '"b":"RUNNING"'
+echo "PASS S3 duplicate stream and manual recovery"
+./sc-probe readers
+pidin -f an_ | grep 'sc-'
+pidin -F "%a %b %N %p %J" | grep 'sc-'
+if [ "$mode" = test ]; then
+    on -T sc_trace_t tracelogger -s 3 -f /dev/shmem/sc.kev > trace.log 2>&1 &
+else
+    tracelogger -s 3 -f /dev/shmem/sc.kev > trace.log 2>&1 &
+fi
+trace=$!
+sleep 1
+kill -STOP "$acq" "$heartbeat"
+./sc-probe mark
+wait "$trace" || { cat trace.log; exit 1; }
+check '"b":"LOCKED"' '"a":"LOCKED"' '"reason":"STALE"'
+echo "PASS S4 silence"
+kill -CONT "$acq" "$heartbeat"
+sleep 0.3
+arm > /dev/null
+kill -KILL "$acq"
+sleep 0.3
+check '"reason":"SOURCE_LOST"' '"first":"SOURCE_LOST"'
+if on -T sc_acq_t ./sc-acq 2; then exit 1; fi
+ctl SESSION 3 > /dev/null
+start_acq 3
+check '"reason":"SESSION"' '"permit":0'
+arm > /dev/null
+check '"b":"RUNNING"'
+echo "PASS S5 disconnect, old session refused, fresh session recovered"
+on -T sc_recorder_t -p 10 ./sc-recorder --follow > /dev/null &
+reader=$!
+sleep 0.3
+kill -STOP "$reader" "$observer"
+sleep 0.4
+ctl status | grep '"b":"RUNNING"' > /dev/null
+kill -CONT "$observer" "$reader"
+kill -TERM "$reader"
+sleep 0.3
+check '"b":"RUNNING"'
+echo "PASS S6 stalled observers isolated"
+ctl ESTOP > /dev/null
+ctl RESET > /dev/null
+check '"stop":1' '"reason":"ESTOP"'
+ctl RELEASE > /dev/null
+check '"stop":0' '"b":"LOCKED"'
+arm > /dev/null
+check '"b":"RUNNING"'
+echo "PASS S7 separate release, reset and start"
+
+if [ "$mode" = test ]; then
+    check '"denied":0'
+    deny ./sc-ctl status
+    deny on -T sc_netcam_t ./sc-ctl status
+    check '"denied":0'
+    echo "PASS N2 N3 connection policy"
+    on -T sc_acq_t ./sc-probe denied
+    deny on -T sc_heartbeat_t ./sc-acq 3
+    check '"denied":2' '"b":"RUNNING"'
+    echo "PASS N4 N5 supervisor permission checks"
+    on -T sc_netcam_t ./sc-probe serial
+    echo "PASS N6 virtual UART isolation"
+fi
+record > events.jsonl
+kill -STOP "$supervisor"
+sleep 0.2
+check '"supervisor":"UNRESPONSIVE"' '"permit":"UNKNOWN"'
+kill -KILL "$supervisor"
+sleep 0.3
+check '"supervisor":"UNRESPONSIVE"'
+if ctl status; then exit 1; fi
+echo "PASS S8 supervisor frozen and terminated"

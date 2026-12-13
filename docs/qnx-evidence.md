@@ -1,5 +1,43 @@
 # Evidence of QNX use
 
+## H2 · Native supervision · December 13, 2026
+
+The [native run](native.md) was executed in two independently generated enforcing QNX OS 8.0.0 x86_64 images under QEMU TCG on WSL2. Both passed individually. Running two TCG guests at once also produced a startup freshness trip. Treat host contention as a possible fault and run the acceptance scenario with one guest. No peripherals were attached.
+
+| Check | Verified application behavior |
+| --- | --- |
+| S0–S1 | LOCKED at boot, RESET enters READY and a separate START permits the session |
+| S2–S3 | Stopping acquisition or repeating a capture leaves A running and locks B. Restoring fresh data alone keeps B locked |
+| S4 | Both sources stop. The trace shows a supervisor timer expiry, pulse send and receive and both stale transitions, with no intervening message to the supervisor |
+| S5 | Acquisition disconnect causes SOURCE_LOST. The old session fails and the new session needs RESET and START |
+| S6 | Stopped status and history readers leave the decision process running |
+| S7 | RESET fails to rearm during ESTOP. RELEASE, RESET and START remain separate |
+| S8 | A stopped or terminated supervisor produces UNRESPONSIVE and UNKNOWN through the status resource manager |
+| IPC probes | SEND and REPLY waits expire. Late replies fail. Interleaved partial reads retain independent snapshots. Invalid sizes, versions, kinds, actions, timestamps, sessions and command replays are refused |
+| Renewals | Duplicate, out-of-order, wrong-session and stale captures with increasing sequence numbers cannot renew |
+| Replay | A separate host process recomputed every recorded A/B decision, session, sequence, first cause, permit and renewal from event inputs |
+
+The [typed supervisor](../src/qnx/supervisor/sc_supervisor.c) entered `sc_supervisor_t__run`. The [test script](../tools/qnx/session.sh) checked that the enforcing guest refused six actions.
+
+| Test | Observed result |
+| --- | --- |
+| N1 | Registering the name under acquisition or login types failed at name registration with EINVAL. This is a registration failure, not evidence of a particular EPERM check |
+| N2–N3 | Login and camera types could not connect. The supervisor denial counter stayed at zero |
+| N4–N5 | Acquisition attempted a command and heartbeat attempted acquisition registration. Both reached the supervisor and failed with EPERM. Its denial counter advanced to two |
+| N6 | The camera type could not open the emulated second UART |
+
+For S4 the [trace verifier](../tools/qnx/verify_native.py) matches the process identity, operator mark 20 and decision marks 10 and 11 against kernel events. The application history is replayed by [replicate.c](../tests/integration/replicate.c). Event counts vary between runs. Expected conclusions include the following lines.
+
+```text
+PASS S2 heartbeat survives frozen acquisition, restart refused
+PASS S3 duplicate stream and manual recovery
+PASS S4 silence
+PASS N4 N5 supervisor permission checks
+PASS  Silence -> TIMER -> SND_PULSE_EXE -> REC_PULSE -> A/B stale marks
+```
+
+This is functional evidence for simulated SafeCell inputs. The private kernel trace, guest files and system measurements are excluded.
+
 **H1 · Deterministic incident replay · December 13, 2026**
 
 A SafeCell replay executable built with QNX SDP 8.0 ran in a QNX OS 8.0.0 x86_64 guest under QEMU TCG. The host was Ubuntu 24.04 on WSL2. The incident is synthetic. The guest computed all decisions shown below.

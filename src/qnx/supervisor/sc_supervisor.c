@@ -1,0 +1,253 @@
+/* Q2 role enforcement and privilege transition, with Q1 decision marks.
+ * Only this process owns the B decision. The history writer never waits
+ * for a reader, allocates memory or writes to a file in the receive loop. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <signal.h>
+#include <secpol/secpol.h>
+#include <sys/trace.h>
+#include "sc_ipc.h"
+#include "sc_pair.h"
+
+static pair_t pair;
+static status_t state;
+static record_t ring[SC_HISTORY];
+static int source = -1;
+static pid_t producer;
+static secpol_permission_t *sample, *heartbeat, *command, *observe;
+
+static bool is_type(const char *expected)
+{
+    const char *name = secpol_get_type_name(NULL, secpol_type_id());
+    return name && strcmp(name, expected) == 0;
+}
+
+static bool protect(void)
+{
+    if (!secpol_open(NULL, SECPOL_USE_AS_DEFAULT) && errno != EBUSY) return false;
+    if (!is_type("sc_supervisor_t")) return false;
+    sample = secpol_get_permission(NULL, "safecell", "sample", 0);
+    heartbeat = secpol_get_permission(NULL, "safecell", "heartbeat", 0);
+    command = secpol_get_permission(NULL, "safecell", "command", 0);
+    observe = secpol_get_permission(NULL, "safecell", "observe", 0);
+    return sample && heartbeat && command && observe &&
+           secpol_transition_type(NULL, NULL, 0) == 0 && is_type("sc_supervisor_t__run");
+}
+
+static secpol_permission_t *permission(uint16_t type)
+{
+    switch (type) {
+    case REGISTER: case SAMPLE: return sample;
+    case HEARTBEAT: return heartbeat;
+    case COMMAND: return command;
+    case STATUS: case HISTORY: return observe;
+    default: return NULL;
+    }
+}
+
+static void mark(int code, const sc_core_t *c, const char *cause)
+{
+    char label[112];
+    snprintf(label, sizeof label, "SC %c -> %s/%s cause=%s", code == 10 ? 'B' : 'A',
+             sc_state_name(c->state), sc_reason_name(c->reason), cause);
+    TraceEvent(_NTO_TRACE_INSERTUSRSTREVENT, code, label);
+}
+
+static void refresh(uint64_t now)
+{
+    const sc_core_t *b = &pair.b;
+    state.time_ms = now;
+    state.a = pair.a.state;
+    state.b = b->state;
+    state.reason_a = pair.a.reason;
+    state.reason = b->reason;
+    state.first = b->first_cause;
+    state.stop = b->estop_active;
+    state.source_lost = b->source_lost;
+    state.session = b->session;
+    state.seq = b->last_seq;
+    state.sample_age = sc_ref_age(b, (uint32_t)now);
+    state.heartbeat_age = b->has_heartbeat ? (uint32_t)now - b->last_heartbeat_ms : UINT32_MAX;
+    state.accepted = b->cnt.accepted;
+    state.renew = 0;
+}
+
+static void feed(sc_event_t ev, uint64_t now, uint64_t capture, bool check)
+{
+    /* Ticks from the native timer and checks triggered by incoming IPC
+     * have the same core semantics but distinct evidence. */
+    const char *cause = check ? "ipc-check" :
+        ev.type == SC_EV_TICK ? "timer-pulse" : sc_event_name(ev.type);
+    bool accepted = pair_step(&pair, ev, now, capture);
+    if (state.b != pair.b.state || state.reason != pair.b.reason) {
+        ++state.generation;
+        mark(10, &pair.b, cause);
+    }
+    if (state.a != pair.a.state || state.reason_a != pair.a.reason) mark(11, &pair.a, cause);
+    refresh(now);
+    if (ev.type == SC_EV_SAMPLE && !accepted) ++state.rejected;
+    state.renew = accepted && state.b == SC_RUNNING;
+    ++state.id;
+    ring[(state.id - 1) % SC_HISTORY] = (record_t){state, ev, capture, check};
+}
+
+static bool operator_action(int32_t action)
+{
+    return action == SC_EV_RESET || action == SC_EV_START || action == SC_EV_ESTOP ||
+           action == SC_EV_RELEASE || action == SC_EV_SESSION;
+}
+
+static int handle(request_t m, struct _msg_info *info, uint64_t now)
+{
+    secpol_permission_t *need = permission(m.type);
+    if (!need || m.version != SC_VERSION) return EPROTO;
+    if (secpol_check_permission(info, secpol_type_id(), need) != 0) {
+        ++state.denied;
+        return EPERM;
+    }
+    if (m.type != SAMPLE && (!m.time_ms || m.time_ms > now ||
+                              now - m.time_ms >= SC_TIMEOUT_MS)) return ETIMEDOUT;
+    if (m.type != SAMPLE && m.type != COMMAND && (m.value || m.seq)) return EINVAL;
+    if (m.type != COMMAND && m.type != HISTORY && m.cursor) return EINVAL;
+    if (m.type != SAMPLE && m.type != COMMAND && m.type != REGISTER && m.session) return EINVAL;
+
+    switch (m.type) {
+    case REGISTER:
+        if (m.session != state.session || state.source_lost) return ESTALE;
+        if (source != -1) return EBUSY;
+        source = info->scoid;
+        producer = info->pid;
+        break;
+    case SAMPLE:
+        if (info->scoid != source || info->pid != producer) return EPERM;
+        if (!m.seq) return EINVAL;
+        feed((sc_event_t){SC_EV_SAMPLE, m.session, m.seq, m.value}, now, m.time_ms, false);
+        break;
+    case HEARTBEAT:
+        feed((sc_event_t){.type = SC_EV_HEARTBEAT}, now, 0, false);
+        break;
+    case COMMAND:
+        if (!operator_action(m.value)) return EINVAL;
+        if (m.session != state.session || m.cursor != state.generation) return ESTALE;
+        if (m.value == SC_EV_SESSION) {
+            if (source != -1 || !state.source_lost || m.seq <= state.session) return EINVAL;
+        } else if (m.seq) return EINVAL;
+        ++state.generation;
+        feed((sc_event_t){.type = m.value, .session = m.seq}, now, 0, false);
+        break;
+    case HISTORY:
+        if (m.cursor > state.id) return ERANGE;
+        break;
+    }
+    return EOK;
+}
+
+static void history(int rcvid, uint64_t cursor)
+{
+    page_t page = {0};
+    if (state.id - cursor > SC_HISTORY) {
+        page.skipped = state.id - cursor - SC_HISTORY;
+        cursor = state.id - SC_HISTORY;
+    }
+    while (cursor < state.id && page.count < SC_PAGE) {
+        page.rows[page.count++] = ring[cursor++ % SC_HISTORY];
+    }
+    MsgReply(rcvid, sizeof page, &page, sizeof page);
+}
+
+static void serve(int chid)
+{
+    for (;;) {
+        union { request_t m; struct _pulse pulse; uint16_t type; } rx = {0};
+        struct _msg_info info;
+        int rcvid = MsgReceive(chid, &rx, sizeof rx, &info);
+        uint64_t now = now_ms();
+        if (rcvid == -1) {
+            if (errno == EINTR) continue;
+            return;
+        }
+        if (!rcvid) {
+            if (rx.pulse.code == SC_TICK) {
+                ++state.ticks;
+                feed((sc_event_t){.type = SC_EV_TICK}, now, 0, false);
+            } else if (rx.pulse.code == _PULSE_CODE_DISCONNECT) {
+                if (source == rx.pulse.scoid) {
+                    source = -1;
+                    ++state.lost;
+                    feed((sc_event_t){.type = SC_EV_SOURCE_LOST}, now, 0, false);
+                }
+                ConnectDetach(rx.pulse.scoid);
+            }
+            continue;
+        }
+        if (rx.type == _IO_CONNECT) {
+            MsgReply(rcvid, EOK, NULL, 0);
+            continue;
+        }
+        ssize_t reply = rx.type == HISTORY ? sizeof(page_t) : sizeof(status_t);
+        if (info.msglen != sizeof(request_t) || info.srcmsglen != sizeof(request_t) ||
+            info.dstmsglen != reply) {
+            ++state.malformed;
+            MsgError(rcvid, EMSGSIZE);
+            continue;
+        }
+        /* A query must never return an expired permit, even if a pulse is pending. */
+        if ((pair.b.state != SC_LOCKED && sc_ref_age(&pair.b, now) >= state.limit) ||
+            (pair.a.state != SC_LOCKED && sc_ref_age(&pair.a, now) >= state.limit)) {
+            feed((sc_event_t){.type = SC_EV_TICK}, now, 0, true);
+        }
+        refresh(now);
+        int error = handle(rx.m, &info, now);
+        if (error) {
+            if (error == EPROTO || error == EINVAL) ++state.malformed;
+            MsgError(rcvid, error);
+        } else if (rx.type == HISTORY) {
+            history(rcvid, rx.m.cursor);
+        } else {
+            MsgReply(rcvid, sizeof state, &state, sizeof state);
+        }
+    }
+}
+
+int main(int argc, char **argv)
+{
+    long limit = SC_DEFAULT_STALE_MS;
+    if (argc == 3 && !strcmp(argv[1], "-S")) {
+        char *end;
+        limit = strtol(argv[2], &end, 10);
+        if (*end || limit < 10 || limit > 60000) return 2;
+    } else if (argc != 1) return 2;
+    pair_init(&pair, limit);
+    state.limit = limit;
+    state.generation = now_ms();
+    refresh(now_ms());
+
+    /* Omitting _NTO_CHF_UNBLOCK lets a sender time out independently even
+     * when the receiver has already taken its request and then stalls. */
+    int chid = ChannelCreate(_NTO_CHF_DISCONNECT | _NTO_CHF_COID_DISCONNECT);
+    dispatch_t *dpp = chid == -1 ? NULL : dispatch_create_channel(chid, 0);
+    if (!dpp || !name_attach(dpp, SC_NAME, 0)) {
+        perror("channel registration");
+        return 1;
+    }
+    int coid = ConnectAttach(0, 0, chid, _NTO_SIDE_CHANNEL, 0);
+    struct sigevent pulse;
+    SIGEV_PULSE_INIT(&pulse, coid, 25, SC_TICK, 0);
+    struct itimerspec interval = {{0, 10000000}, {0, 10000000}};
+    timer_t timer;
+    if (coid == -1 || timer_create(CLOCK_MONOTONIC, &pulse, &timer) == -1 ||
+        timer_settime(timer, 0, &interval, NULL) == -1) {
+        perror("monotonic timer");
+        return 1;
+    }
+    if (!protect()) {
+        fputs("Required SafeCell policy or transition unavailable\n", stderr);
+        return 1;
+    }
+    puts("sc_supervisor_t -> sc_supervisor_t__run");
+    fflush(stdout);
+    serve(chid);
+    return 1;
+}

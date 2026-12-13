@@ -3,6 +3,7 @@
 /output/
 /artifacts/
 /dist/
+/web/dist/
 *.o
 *.a
 *.so

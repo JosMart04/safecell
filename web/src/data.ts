@@ -1,0 +1,49 @@
+import {useEffect, useState} from "react"
+
+export type Row = {
+  id: number, ms: number, session: number, seq: number, a: string, b: string,
+  permit: number, renew: number, reason: string, first: string, sample: number | null,
+  heartbeat: number | null, limit: number, accepted: number, rejected: number,
+  denied: number, ticks: number, event: string, event_seq: number, capture: number
+}
+export type Incident = {
+  id: number, ms: number, session: number, name: string, cause: string, first: string,
+  gaps: number, recovered: boolean, run_id: string
+}
+export type Detail = Incident & {rows: Row[]}
+export type Point = [number, number | null, number | null]
+export type Frame = {
+  run_id: string, connected: boolean, current: Row | null, last_ms: number | null,
+  chart: Point[], incidents: Incident[], gaps: number
+}
+export const clock = (ms: number) => {
+  const part = (n: number) => String(Math.floor(n)).padStart(2, "0")
+  return part(ms/3600000) + ":" + part(ms/60000%60) + ":" + part(ms/1000%60)
+}
+export const count = (n: number) => n.toLocaleString("en-US")
+
+export function useTelemetry() {
+  const [frame, set] = useState<Frame | null>(null)
+  useEffect(() => {
+    let closed = false, ws: WebSocket, expiry: number, retry: number
+    const lost = () => set(f => f && ({...f, connected: false, current: null, chart: []}))
+    function connect() {
+      ws = new WebSocket("ws://" + location.host + "/api/v1/telemetry")
+      ws.onmessage = event => {
+        if (closed) return
+        set(JSON.parse(event.data))
+        clearTimeout(expiry)
+        expiry = window.setTimeout(() => {lost(); ws.close()}, 1200)
+      }
+      ws.onclose = () => {
+        if (closed) return
+        clearTimeout(expiry)
+        lost()
+        retry = window.setTimeout(connect, 1500)
+      }
+    }
+    connect()
+    return () => { closed = true; clearTimeout(expiry); clearTimeout(retry); ws.close() }
+  }, [])
+  return frame
+}
