@@ -1,4 +1,4 @@
-"""Build private QNX policy images, verify H2 or stream a simulation."""
+"""Build private QNX policy images, verify H2/H3 or stream a simulation."""
 import argparse
 import json
 import os
@@ -97,12 +97,18 @@ def run(mode):
         print("Verified guest ", wait_for_guest(vm, ssh), flush=True)
         deploy(ssh, scp)
         cmd = [*ssh, f"cd {REMOTE} && sh session.sh {mode}"]
+        observer = [*ssh, f"cd {REMOTE} && on -T sc_netcam_t -p 12 ./sc-fusion"]
+        if mode == "fusion":
+            sys.path.insert(0, str(Path.cwd()))
+            from tests.vision.run import verify
+            verify(observer)
+            return
         if mode == "serve":
             sys.path.insert(0, str(Path.cwd()))
             from host.api.server import serve
             PID.write_text(str(os.getpid()))
             try:
-                serve(cmd)
+                serve(cmd, observer)
             finally:
                 PID.unlink(missing_ok=True)
             return
@@ -123,7 +129,7 @@ def run(mode):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["prepare", "test", "serve", "stop"])
+    parser.add_argument("mode", choices=["prepare", "test", "fusion", "serve", "stop"])
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     try:
         run(parser.parse_args().mode)

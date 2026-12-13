@@ -71,7 +71,7 @@ class Monitor:
                         incident["recovered"] = True
 
     def summary(self, item):
-        return {"run_id": self.run, "version": "0.2.0", "origin": "SIMULATED",
+        return {"run_id": self.run, "version": "0.3.0", "origin": "SIMULATED",
                 "profile": "REFERENCE", **{k: v for k, v in item.items() if k != "rows"}}
 
     def snapshot(self):
@@ -104,7 +104,7 @@ class Monitor:
         raise HTTPException(404, "Capture unavailable or expired")
 
 
-def application(monitor, static=True):
+def application(monitor, static=True, observer=None):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
 
@@ -166,6 +166,9 @@ def application(monitor, static=True):
         except (WebSocketDisconnect, OSError):
             pass
 
+    if observer:
+        from host.api.workcell import attach
+        attach(app, observer)
     if static:
         app.mount("/", StaticFiles(directory="web/dist", html=True), name="dashboard")
     return app
@@ -179,16 +182,16 @@ def consume(stream, monitor):
         monitor.ingest({"error": "DISCONNECTED"})
 
 
-def serve(cmd):
+def serve(cmd, observer):
     monitor = Monitor()
     port = int(os.getenv("SC_DASHBOARD_PORT", "8088"))
-    app = application(monitor)
+    app = application(monitor, observer=observer)
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True) as client:
         Thread(target=consume, args=(client.stdout, monitor), daemon=True).start()
         try:
             print(f"SafeCell simulation  http://127.0.0.1:{port}/", flush=True)
             uvicorn.run(app, host="127.0.0.1", port=port, access_log=False, proxy_headers=False,
-                        lifespan="off")
+                        lifespan="off", ws_max_size=1300000, ws_max_queue=1)
         finally:
             client.terminate()
             try:

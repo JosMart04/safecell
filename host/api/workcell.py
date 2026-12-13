@@ -1,0 +1,148 @@
+"""Two independent observation streams. The only guest traffic is integer metadata."""
+import asyncio
+from base64 import b64encode
+from contextlib import asynccontextmanager
+import json
+import struct
+from time import monotonic
+
+import cv2
+from fastapi import WebSocket, WebSocketDisconnect
+import numpy as np
+
+from host.vision.detector import Detector, Tracker, demo_frames
+from host.vision.observations import Observation, exercise, DEFAULT_ZONE, LENGTH
+
+WIDTH, HEIGHT = 640, 480
+FRAME_BYTES = WIDTH * HEIGHT * 4 + 8
+
+
+@asynccontextmanager
+async def guest(command):
+    process = await asyncio.create_subprocess_exec(
+        *command, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, limit=4096)
+    try:
+        async def send(obs):
+            process.stdin.write(obs.encode())
+            await process.stdin.drain()
+            result = json.loads(await asyncio.wait_for(process.stdout.readline(), 2))
+            if (result.get("session"), result.get("seq"), result.get("capture")) != (
+                    obs.session, obs.seq, obs.capture):
+                raise ValueError("Unmatched QNX reply")
+            return {**result, "hands": obs.hands, "zone": obs.zone, "photo": obs.photo,
+                    "quality": ("UNAVAILABLE", "UNCERTAIN", "VISIBLE")[obs.quality],
+                    "captured_ms": obs.captured, "schema_version": 1,
+                    "processor": "QNX", "origin": ("REPLAY", "CLIP", "CAMERA")[obs.mode]}
+        yield send
+    finally:
+        process.stdin.close()
+        try:
+            await asyncio.wait_for(process.wait(), 2)
+        except asyncio.TimeoutError:
+            process.kill()
+            await process.wait()
+
+
+def zone_from(query):
+    xs = tuple(int(v) for v in query.get("zone", ",".join(map(str, DEFAULT_ZONE))).split(","))
+    if len(xs) != 4 or min(xs) < 0 or min(xs[2:]) < 10 or xs[0]+xs[2] > WIDTH or xs[1]+xs[3] > HEIGHT:
+        raise ValueError("Invalid projected zone")
+    return xs
+
+
+async def replay(socket, send):
+    scale = int(socket.query_params.get("scale", "250"))
+    session = 1
+    while True:
+        for step in range(LENGTH):
+            started = monotonic()
+            obs = exercise(step, session, scale)
+            result = await send(obs)
+            result.update(step=step, length=LENGTH, action=("NONE", "RESET", "START")[obs.action])
+            await socket.send_json(result)
+            await asyncio.sleep(max(0, 0.1 - (monotonic() - started)))
+        session += 1
+
+
+def infer(detector, tracker, frame, clip, timestamp):
+    hands, quality = detector.detect(frame, tracker, timestamp)
+    image = None
+    if clip:
+        # Only the public fixture is compressed for transport to the page.
+        ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
+        if not ok:
+            raise ValueError("Fixture encoding failed")
+        image = b64encode(buf).decode("ascii")
+    return hands, quality, image
+
+
+async def visual(socket, send, detector):
+    zone = zone_from(socket.query_params)
+    mode = socket.query_params.get("source")
+    if mode not in ("clip", "camera"):
+        raise ValueError("Unsupported source")
+    clip = mode == "clip"
+    calibrated = int(clip or socket.query_params.get("calibrated") == "1")
+    frames = demo_frames() if clip else None
+    tracker = Tracker()
+    since = monotonic()
+    seq = previous = 0
+    try:
+        while True:
+            seq += 1
+            if clip:
+                frame = next(frames, None)
+                if frame is None:
+                    frames = demo_frames()
+                    tracker = Tracker()
+                    frame = next(frames)
+                capture = seq
+                timestamp = int((monotonic()-since)*1000)
+            else:
+                data = await asyncio.wait_for(socket.receive_bytes(), timeout=8)
+                if len(data) != FRAME_BYTES:
+                    raise ValueError("Invalid frame size")
+                capture, timestamp = struct.unpack_from("<II", data)
+                if capture <= previous:
+                    raise ValueError("Non-increasing capture ID")
+                pixels = np.frombuffer(data, np.uint8, offset=8).reshape(HEIGHT, WIDTH, 4)
+                frame = cv2.cvtColor(pixels, cv2.COLOR_RGBA2BGR)
+            start = monotonic()
+            hands, quality, image = await asyncio.to_thread(infer, detector, tracker, frame, clip, timestamp)
+            elapsed = round((monotonic()-start)*1000)
+            obs = Observation(1, seq, timestamp+elapsed, capture, timestamp, hands,
+                              mode=1 if clip else 2, quality=quality, calibrated=calibrated,
+                              zone=zone, photo=-1, mouse=0)
+            result = await send(obs)
+            result.update(image=image, skipped=capture-previous-1 if previous else 0)
+            await socket.send_json(result)
+            previous = capture
+            if clip:
+                await asyncio.sleep(max(0, .1-(monotonic()-start)))
+    finally:
+        if frames is not None:
+            frames.close()
+
+
+def attach(app, command):
+    detector = Detector()
+    slots = asyncio.Semaphore(8)
+
+    @app.websocket("/api/v1/workcell/{channel}")
+    async def stream(socket: WebSocket, channel: str):
+        if (socket.headers.get("origin") != "http://" + socket.headers["host"] or
+                channel not in ("replay", "vision") or slots.locked()):
+            await socket.close(code=1008)
+            return
+        await socket.accept()
+        async with slots:
+            try:
+                async with guest(command) as send:
+                    if channel == "replay":
+                        await replay(socket, send)
+                    else:
+                        await visual(socket, send, detector)
+            except WebSocketDisconnect:
+                pass
+            except (ValueError, OSError, EOFError, KeyError, asyncio.TimeoutError, cv2.error):
+                await socket.close(code=1011, reason="Observation stream unavailable")

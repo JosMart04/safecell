@@ -1,0 +1,103 @@
+{
+  "safety": {
+    "title": "Get help and check for danger",
+    "text": "Stay calm. Keep away from moving equipment. Only approach when it is safe. Call SAMU at 106 in Lima now or ask someone nearby to call. Tell the dispatcher where you are and what happened. Follow their instructions.",
+    "refs": [
+      "minsa",
+      "samu",
+      "steps"
+    ],
+    "examples": [
+      "how do I stay safe",
+      "machine running",
+      "workshop accident",
+      "what do I do first",
+      "safety danger"
+    ]
+  },
+  "dispatch": {
+    "title": "What to tell SAMU",
+    "text": "Give your exact location, a nearby landmark, the number of people hurt and the injuries you see. Say if anyone is unresponsive, breathing abnormally or bleeding heavily. Follow the dispatcher’s instructions.",
+    "refs": [
+      "minsa",
+      "samu",
+      "steps"
+    ],
+    "examples": [
+      "where do I call",
+      "what do I tell the dispatcher",
+      "what number do I dial",
+      "ambulance phone emergency SAMU 106 Lima"
+    ]
+  },
+  "breathing": {
+    "title": "Unresponsive or gasping",
+    "text": "Call 106 immediately. If the person is unresponsive and is not breathing normally or is only gasping, start CPR and ask someone to bring an AED. Follow the dispatcher and the AED prompts. If unsure, tell the dispatcher now.",
+    "refs": [
+      "steps",
+      "samu"
+    ],
+    "examples": [
+      "unresponsive not breathing",
+      "they are gasping",
+      "passed out",
+      "person unconscious",
+      "no response",
+      "what is CPR AED",
+      "cannot wake up"
+    ]
+  },
+  "bleeding": {
+    "title": "Severe bleeding",
+    "text": "Call 106 now. If safe, use gloves if available. Hold firm, continuous pressure with gauze or a clean cloth over the bleeding site. If an object is stuck in the wound, leave it in place and press around it. Follow SAMU’s instructions.",
+    "refs": [
+      "who",
+      "bleed",
+      "samu"
+    ],
+    "examples": [
+      "heavy bleeding",
+      "blood will not stop",
+      "wound is bleeding a lot",
+      "deep cut",
+      "how to stop blood loss",
+      "pressure clean cloth"
+    ]
+  },
+  "part": {
+    "title": "A completely severed finger",
+    "text": "Call 106 and care for the person first. Never reach into machinery. Do not pull on tissue that is still attached. Only if safe, have a helper wrap the detached part in a clean damp cloth and seal it in a plastic bag. Cool the closed bag in ice water. Keep the tissue off ice and out of water. Send it with the person. Never delay care to find it.",
+    "refs": [
+      "part",
+      "minsa",
+      "samu"
+    ],
+    "examples": [
+      "severed finger",
+      "finger cut off",
+      "how do I keep the finger",
+      "hand amputation",
+      "detached part",
+      "lost a fingertip",
+      "what about ice",
+      "recover finger"
+    ]
+  },
+  "support": {
+    "title": "While waiting for help",
+    "text": "Reassure the injured person and keep them warm. Stay with them if safe. Watch for changes in breathing, responsiveness or bleeding and report them to SAMU. Keep following the dispatcher’s instructions.",
+    "refs": [
+      "part",
+      "steps",
+      "minsa"
+    ],
+    "examples": [
+      "how to keep calm",
+      "waiting for the ambulance",
+      "what to do while waiting",
+      "person scared",
+      "panic",
+      "cold and shaking"
+    ]
+  }
+}

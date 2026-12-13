@@ -1,0 +1,81 @@
+"""Exercise the loopback dashboard without accessing a camera, mic or telephone."""
+import base64
+from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
+import json
+import os
+import struct
+from urllib.request import urlopen
+import wave
+
+import cv2
+from websockets.sync.client import connect
+from host.vision.detector import demo_frames
+
+host = "127.0.0.1:" + os.getenv("SC_DASHBOARD_PORT", "8088")
+url = "http://" + host
+
+
+def channel(route):
+    return connect("ws://" + host + "/api/v1/workcell/" + route, origin=url, proxy=None,
+                   open_timeout=10, close_timeout=5)
+
+
+def replay():
+    seen = []
+    with channel("replay?scale=300") as ws:
+        for i in range(140):
+            item = json.loads(ws.recv(timeout=8))
+            assert item["processor"] == "QNX" and item["step"] == i
+            seen.append(item)
+        assert seen[11]["position_um"] == 7200
+        assert seen[18]["state"] == "RUNNING"
+        assert seen[48]["first"] == "PROXIMITY" and seen[48]["state"] == "LOCKED"
+        assert seen[70]["reverse"] and seen[100]["vision"] == "VISION STALE"
+        assert seen[121]["vision"] == "VISIBILITY UNCERTAIN"
+        assert seen[137]["state"] == "RUNNING"
+    print("PASS  Calibrated QNX side view, faults and recovery")
+
+
+def clip():
+    with channel("vision?source=clip") as ws:
+        rows = [json.loads(ws.recv(timeout=10)) for _ in range(10)]
+        for r in rows:
+            assert r["origin"] == "CLIP" and r["state"] == "ADVISORY"
+            assert base64.b64decode(r["image"]).startswith(b"\xff\xd8")
+        assert any(r["hands"] for r in rows)
+    print("PASS  Public clip, OpenCV landmarks and QNX advisory metadata")
+
+
+def camera_fixture():
+    # Same binary contract as the browser, populated from a file only.
+    frame = next(demo_frames())
+    buffer = cv2.cvtColor(frame, cv2.COLOR_BGR2RGBA).tobytes()
+    for calibration in [0, 1]:
+        with channel(f"vision?source=camera&calibrated={calibration}&zone=300,180,100,180") as ws:
+            for i in (1, 4):
+                ws.send(struct.pack("<II", i, i*200)+buffer)
+                item = json.loads(ws.recv(timeout=10))
+                assert item["origin"] == "CAMERA" and item["image"] is None
+                assert len(item["hands"][0]["points"]) == 21
+                assert item["vision"] == ("ZONE ENTRY" if calibration else "CALIBRATION REQUIRED")
+                assert item["state"] == "ADVISORY" and item["capture"] == i
+                if i == 4:
+                    assert item["skipped"] == 2
+    print("PASS  File-fed camera transport, zone calibration, skipped frames and no image echo")
+
+
+def guide():
+    for key in ("bleeding", "safety", "part", "breathing", "dispatch", "support"):
+        for mode in ("drill", "help"):
+            with urlopen(url + f"/audio/{mode}-{key}.wav", timeout=4) as response:
+                data = response.read()
+            with wave.open(BytesIO(data)) as audio:
+                assert audio.getnframes() > audio.getframerate()
+    print("PASS  12 offline audio files served without playback")
+
+
+with ThreadPoolExecutor(max_workers=4) as pool:
+    jobs = [pool.submit(fn) for fn in (replay, clip, camera_fixture, guide)]
+    for job in jobs:
+        job.result()

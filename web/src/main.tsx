@@ -4,11 +4,14 @@ import {
   ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, CheckCircle2, ChevronRight,
   CircleAlert, Cpu, Download, FlaskConical, HeartPulse, History, Info, LayoutDashboard,
   LockKeyhole, MonitorCheck, Pause, Play, Radio, RotateCcw, ShieldCheck, ShieldOff,
-  SkipBack, SkipForward, SlidersHorizontal, SquareStack, Timer, Unplug
+  SkipBack, SkipForward, SlidersHorizontal, SquareStack, Timer, Unplug, Scan
 } from "lucide-react"
 import {Chart} from "./Chart"
+import {Preview, Workcell} from "./Workcell"
+import {Assistance} from "./Assistance"
 import {clock, count, useTelemetry, type Detail, type Frame, type Incident, type Point, type Row} from "./data"
 import "./style.css"
+import "./workcell.css"
 
 const tabs = [
   ["Session", LayoutDashboard], ["Fault lab", FlaskConical], ["Incidents", History],
@@ -179,7 +182,7 @@ function Diagnostics({frame}: {frame:Frame|null}) {
 
 function App() {
   const frame=useTelemetry()
-  const [page,setPage]=useState(0)
+  const [page,setPage]=useState(5)
   const [item,setItem]=useState<Detail|null>(null)
   const [error,setError]=useState("")
   const r=frame?.current??null
@@ -197,13 +200,24 @@ function App() {
   }
   return <>
     <header><div className="wrap bar">
-      <button className="brand" onClick={()=>nav(0)}><img alt="" src="/shield.svg"/>SafeCell</button>
-      <nav>{tabs.map(([title,Icon],i)=><button key={title} className={i===page?"active":""} onClick={()=>nav(i)}>
+      <button className="brand" onClick={()=>nav(5)}><img alt="" src="/shield.svg"/>SafeCell</button>
+      <nav><button className={page===5?"active":""} onClick={()=>nav(5)}><Scan/>Workcell</button>
+        {tabs.map(([title,Icon],i)=><button key={title} className={i===page?"active":""} onClick={()=>nav(i)}>
         <Icon/>{title}</button>)}</nav>
       <span className={"connection "+(frame?.connected?"mint":"amber")}><i className="dot"/>
         {frame?.connected?"QNX connected":"QNX offline"}</span>
+      <button className="aid-button" onClick={()=>nav(6)}><HeartPulse/>First aid</button>
     </div></header>
     <main className="wrap">
+      {page===5 && <div className="title"><div><h1>Workcell <span className="tag"><FlaskConical/>Simulation</span></h1>
+        <div className="meta">QNX OS 8.0 <i/> Side view <i/> No physical outputs</div></div>
+        <button className="secondary" onClick={()=>nav(0)}>Session monitor <ArrowRight/></button></div>}
+      <div className={page===5?"work-grid":page===6?"work-grid assistance":"persistent"}>
+        <Preview expanded={page===5}/>
+        {page===5 && <Workcell/>}
+        {page===6 && <Assistance/>}
+      </div>
+      {page<5 && <>
       {error && <p role="alert" className="red">{error}</p>}
       {item ? <Replay item={item} back={()=>nav(0)}/> : <>
         <div className="title"><div>
@@ -228,18 +242,21 @@ function App() {
         })}</div>}
         {page===2 && <Incidents items={incidents} open={open}/>}
         {page===3 && <Diagnostics frame={frame}/>}
-        {page===4 && <section className="panel info about"><h2><BookOpen/>SafeCell 0.2.0 · Native QNX simulation</h2>
+        {page===4 && <section className="panel info about"><h2><BookOpen/>SafeCell 0.3.0 · Native QNX simulation</h2>
           <p>What happens when a sensor process is alive, but its data is dead?</p>
           <p>SafeCell is a workshop training demonstrator for the QNX Global Hackathon 2026. The two sources and operator are scripted. The supervisor, IPC and timer run inside QNX. Only policy B controls the simulated permit.</p>
-          <p>This console is read-only. Replaying a capture leaves the running session untouched. No physical equipment is connected. Never use this educational prototype to protect people or operate machinery.</p>
+          <p>Replay never controls the QNX supervisor. The optional laptop camera is advisory. The separate side view uses synthetic inputs. SafeCell has no physical outputs. Never use this educational prototype to protect people or operate machinery.</p>
+          <p>Camera replay uses the OpenCV Zoo palm detection example and MediaPipe palm and hand models under Apache 2.0. The first aid guide uses local topic retrieval and offline narration. It cannot diagnose injuries or dispatch an ambulance.</p>
+          <a href="https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/palm_detection_mediapipe">OpenCV Zoo <ArrowUpRight/></a>
           <p>Copyright © 2026 SafeCell contributors · MIT License</p>
           <a href="https://github.com/JosMart04/safecell">Source code <ArrowUpRight/></a>
           <a href="https://github.com/JosMart04/safecell/blob/main/LICENSE">MIT License <ArrowUpRight/></a>
           <a href="/notices.txt">Third-party notices <ArrowUpRight/></a>
         </section>}
       </>}
-      <footer><span><MonitorCheck/>Read-only console</span><span>No physical outputs</span>
-        <span>{!frame?.connected && frame?.last_ms ? "Last update at "+clock(frame.last_ms)+" uptime" : "SafeCell · v0.2.0"}</span></footer>
+      </>}
+      <footer><span><MonitorCheck/>Read-only supervision</span><span>No physical outputs</span>
+        <span>{!frame?.connected && frame?.last_ms ? "Last update at "+clock(frame.last_ms)+" uptime" : "SafeCell · v0.3.0"}</span></footer>
     </main>
   </>
 }

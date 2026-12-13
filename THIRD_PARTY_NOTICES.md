@@ -11,6 +11,10 @@ SafeCell contains the team's C, Python, shell and TypeScript sources, test data 
 | [Node.js](https://github.com/nodejs/node), npm, [TypeScript](https://github.com/microsoft/TypeScript), [Vite](https://github.com/vitejs/vite) | Web build | MIT and bundled terms, Artistic-2.0, Apache-2.0, MIT |
 | [React](https://github.com/facebook/react) and React DOM | Local dashboard | MIT |
 | [Lucide](https://lucide.dev/license) | Interface icons | ISC and MIT for Feather-derived icons |
+| [OpenCV](https://github.com/opencv/opencv) and [opencv-python-headless](https://github.com/opencv/opencv-python) | CPU inference and public clip decoding | Apache-2.0, MIT packaging and bundled component notices including FFmpeg |
+| [NumPy](https://numpy.org/doc/stable/license.html) | Image buffers and landmark coordinates | BSD-3-Clause with bundled notices |
+| [Palm detection](https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/palm_detection_mediapipe) and [hand pose](https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/handpose_estimation_mediapipe) | ONNX models, reference Python adapters and palm example GIF from OpenCV Zoo | Apache-2.0 as declared in both directories. Downloaded separately and verified by SHA-256 |
+| [eSpeak NG](https://github.com/espeak-ng/espeak-ng) | Local English narration generation | GPL-3.0-or-later and accompanying data notices. The program and voice data remain local |
 | [QEMU](https://www.qemu.org/docs/master/about/license.html) | Isolated x86_64 guest | GPL version 2 and component-specific terms |
 | [OpenSSH](https://www.openssh.com/policy.html) | Guest identity and file transfer | BSD-style and component-specific terms |
 | [QNX SDP 8.0 and QNX OS 8.0](https://www.qnx.com/download/feature.html?programid=51624) | Target toolchain and runtime | Separate QNX license required |
@@ -18,3 +22,5 @@ SafeCell contains the team's C, Python, shell and TypeScript sources, test data 
 The tested host used Ubuntu 24.04 on Windows with WSL2. Windows and QNX remain subject to their own terms. Each evaluator supplies their own licensed target environment. The [MIT license](LICENSE) applies to the team's original SafeCell work.
 
 [Python requirements](host/api/requirements.txt) and the [npm lockfile](web/package-lock.json) record the dashboard packages. The built dashboard includes original license notices for its bundled libraries in `notices.txt`, linked from About. No fonts, scripts or services are loaded from a CDN.
+
+First aid materials are external references. The original summaries in the guide link to the relevant publications and imply no endorsement. The demo requires no medical cloud service. Where supported, browser camera, phone-handler and local speech interfaces use the host platform facilities.

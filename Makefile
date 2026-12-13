@@ -63,7 +63,31 @@ PROGRAMS := supervisor acq heartbeat ctl recorder statusfs probe
 vpath sc_%.c $(wildcard src/qnx/*/) tests/integration
 
 .PHONY: native prepare-h2 test-h2 dashboard web-build web-install
-native: $(addprefix $(NATIVE)/sc-,$(PROGRAMS))
+native: $(addprefix $(NATIVE)/sc-,$(PROGRAMS)) $(NATIVE)/sc-fusion
+
+FUSION := src/qnx/fusion/sc_fusion_main.c src/core/sc_fusion.c
+
+$(NATIVE)/sc-fusion: $(FUSION) src/core/sc_fusion.h Makefile
+	@mkdir -p $(@D)
+	$(QCC) $(NATIVE_FLAGS) $(FUSION) -lm -o $@
+
+build/host/sc-fusion: $(FUSION) src/core/sc_fusion.h Makefile
+	@mkdir -p $(@D)
+	$(HOST_CC) $(WARN) $(FUSION) -lm -o $@
+
+.PHONY: vision-install test-h3-host test-h3 verify-workcell
+vision-install: web-install
+	.venv/bin/python host/vision/assets.py
+	python3 tools/build/narration.py --install
+
+test-h3-host: build/host/sc-fusion
+	.venv/bin/python -m tests.vision.run
+
+test-h3: native build/host/sc-fusion
+	.venv/bin/python tools/qnx/native.py fusion
+
+verify-workcell:
+	.venv/bin/python -m tests.vision.dashboard
 
 $(NATIVE)/sc-%: sc_%.c $(CORE) $(NATIVE_HEADERS) Makefile
 	@mkdir -p $(@D)
@@ -86,6 +110,7 @@ web-install:
 
 web-build:
 	npm --prefix web run build
+	python3 tools/build/narration.py
 
 dashboard: native web-build
 	.venv/bin/python tools/qnx/native.py serve
@@ -93,6 +118,8 @@ dashboard: native web-build
 .PHONY: test-web verify-dashboard stop-dashboard
 test-web: web-build
 	.venv/bin/python -m unittest discover -s tests/integration -p 'test_*.py'
+	web/node_modules/.bin/tsc web/src/assistance.ts --target es2022 --module commonjs --resolveJsonModule --esModuleInterop --skipLibCheck --outDir build/h3/search
+	node --test web/tests/guide.cjs
 
 verify-dashboard:
 	.venv/bin/python tests/integration/dashboard.py

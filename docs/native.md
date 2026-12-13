@@ -18,14 +18,15 @@ ssh-keygen -q -t ed25519 -N '' -f "$SC_VM_KEY"
 Keep the key outside the checkout and use it only with this training guest. For later shells, export the same absolute path or place a JSON object with a single `SC_VM_KEY` setting in `local/guest.json`. Preserve existing H1 settings if present.
 
 ```bash
-make web-install
+make vision-install
 make test-web
 make prepare-h2
 make test-h2
+make test-h3
 make dashboard
 ```
 
-- `make web-install` installs [pinned Python packages](../host/api/requirements.txt) into the project virtual environment and uses [npm ci](../web/package-lock.json). `make test-web` type checks, builds the static UI and tests monitor behavior.
+- `make vision-install` installs [pinned Python packages](../host/api/requirements.txt) into the project virtual environment, uses [npm ci](../web/package-lock.json) and verifies the OpenCV Zoo assets. On Ubuntu x86_64 it can extract eSpeak NG under the ignored build tree. See [H3 setup](workcell.md). `make test-web` type checks, builds the static UI and tests monitor behavior.
 - `make prepare-h2` cross-compiles the applications and generates two disposable development images under ignored `build/h2/`. It runs only legitimate role operations in a learning guest. It checks the generated SafeCell rules against [the reviewed application fragment](../src/qnx/security/safecell.pol), then adds [the diagnostic type](../src/qnx/security/tracing.pol) and builds an enforcing image. The generator may report the stock dumper attempting to open its log streams. The runner ignores only these two boot messages. It never grants extra permissions to the dumper.
 - `make test-h2` boots the enforcing image, runs the test matrix, captures the kernel trace and replays the entire event history through the shared decision code. The verifier fails on missing history, mismatched decisions, a missing A/B split or an incomplete silence trace. Read [the evidence](qnx-evidence.md).
 - `make dashboard` starts a new enforcing snapshot. Open [the local console](http://127.0.0.1:8088/) in Windows or Linux. The operator automatically cycles through frozen capture and total silence. Allow a full cycle for both recoveries. Each cycle explicitly issues RESET and START after acquisition resumes. There is no automatic rearm in the supervisor.

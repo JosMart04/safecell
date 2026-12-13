@@ -1,5 +1,21 @@
 # Evidence of QNX use
 
+## H3 · Projected hand awareness and motion · December 13, 2026
+
+The [four-stream test](../tests/vision/run.py) executed the identical C fusion sources compiled with GCC and QNX SDP 8.0 `qcc`. The guest executable ran under `sc_netcam_t` in the enforcing QNX 8.0.0 x86_64 guest. The test compared raw output bytes and checked the expected results. The [setup guide](workcell.md) describes the hardware-free inputs.
+
+| Input | Observed application result |
+| --- | --- |
+| 288 matched synthetic snapshots | Reference, approach, intersection, sustained reversal, pause, visibility loss, first cause and reset/start verified. Includes 10 crossings each way and 20 no-hand inputs |
+| Invalid and repeated envelopes between valid rows | Rejection and resynchronization verified |
+| Partial visibility | Uncertain observation locked the replay. A known intersection remained visible even with incomplete coverage |
+| 70 frames from OpenCV Zoo | Two host ONNX models produced landmarks on 51 frames including 39 with two hands. QNX returned advisory states only. The clip has no independent ground truth |
+| Host versus guest | Byte-identical replies on all four streams |
+
+The [loopback test](../tests/vision/dashboard.py) checked a full replay cycle with a changed scale, JPEG transport of the public example, the camera WebSocket fed from a local file, skipped frame counts, projected calibration and the availability of all twelve narration files. The H2 WebSocket and incident export checks also passed after integration.
+
+No physical camera, microphone, moving hardware, emergency call or audio playback was used in these checks. The sample clip is an annotated demonstration. The detection count is not an accuracy, latency or safety estimate. Physical C5 trials, end-to-end timing, optical calibration and actual phone integration remain unverified.
+
 ## H2 · Native supervision · December 13, 2026
 
 The [native run](native.md) was executed in two independently generated enforcing QNX OS 8.0.0 x86_64 images under QEMU TCG on WSL2. Both passed individually. Running two TCG guests at once also produced a startup freshness trip. Treat host contention as a possible fault and run the acceptance scenario with one guest. No peripherals were attached.

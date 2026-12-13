@@ -6,7 +6,9 @@
 
 SafeCell is a workshop training demonstrator for the QNX Global Hackathon 2026, Robotics & Medical. An instructor can replay a failed acquisition, see exactly when permission was withdrawn, and show why recovery requires two deliberate actions.
 
-**H2 · Native QNX simulation** runs a supervisor, acquisition process, heartbeat, operator and read-only observers on QNX OS 8.0 under QEMU. Stop both sources and a monotonic timer still withdraws permission. Inspect the incident in a local browser, replay the decisions and export the evidence. No hardware or cloud service is required.
+**H3 · Hand awareness and sensor fusion** runs two OpenCV hand models locally. A separate QNX process measures projected separation and reconstructs workpiece motion from simulated mouse and photoelectric inputs. The [workcell guide](docs/workcell.md) distinguishes the video feed, supervised side-view replay and the independent first aid training guide.
+
+**H2 · Native QNX simulation** runs a supervisor, acquisition process, heartbeat, operator and read-only observers on QNX OS 8.0 under QEMU. Stop both sources and a monotonic timer still withdraws permission. Inspect the incident in a local browser, replay the decisions and export the evidence. No physical hardware or cloud inference service is required.
 
 **H1 · Deterministic replay** runs the same C99 decision engine with an injected clock on the host and in QNX. Its nine scenarios provide a repeatable baseline.
 
@@ -46,15 +48,18 @@ Use Ubuntu 24.04 or WSL2, your licensed QNX SDP 8.0, QEMU, OpenSSH, Python 3.12 
 
 ```bash
 source "$HOME/qnx800/qnxsdp-env.sh"
-make web-install
+make vision-install
 make prepare-h2   # once per private image pair
 make test-h2
+make test-h3
 make dashboard
 ```
 
 Open [127.0.0.1:8088](http://127.0.0.1:8088/). Wait for **Frozen capture**, then choose **Fault lab → Frozen capture → Review capture**. The cursor starts at the lock. Step from **Last renewal** to **Lock**, **New sample**, **Reset** and **Restart**. Try **Total silence** to compare the decisions when both sources pause. The scripted operator sends separate commands in QNX. Browser playback never controls the supervisor.
 
-Run `make verify-dashboard` in a second terminal to check the live stream, both recoveries and both export formats. Use Ctrl+C or `make stop-dashboard` to stop the simulation.
+**Workcell** opens on a prerecorded OpenCV Zoo example. The independent side view shows a scripted approach, reversal, frozen capture, lost visibility and recovery. **Enable camera** is optional. It requests video only. Keep the camera off for a fully hardware-free run. **First aid → Start practice drill** is a local exercise with citations and optional spoken prompts. The app cannot dispatch help.
+
+Run `make verify-workcell verify-dashboard` in a second terminal to check the streams, both recoveries and both export formats. Use Ctrl+C or `make stop-dashboard` to stop the simulation.
 
 ## Run the QNX demo
 
@@ -83,6 +88,7 @@ Use `make build-qnx` to cross-compile without booting. Use `make verify-replay` 
 
 | What to inspect | Where to look |
 | --- | --- |
+| Hand and workpiece observations | [OpenCV adapter](host/vision/detector.py), [guest input reader](src/qnx/fusion/sc_fusion_main.c), [C fusion rules](src/core/sc_fusion.c) and [guest equivalence tests](tests/vision/run.py) |
 | Native supervisor | [QNX IPC and pulses](src/qnx/supervisor/sc_supervisor.c), [role policy](src/qnx/security/safecell.pol) and [kernel trace verification](tools/qnx/verify_native.py) |
 | Observer isolation | [Read-only resource manager](src/qnx/statusfs/sc_statusfs.c), [history consumer](src/qnx/recorder/sc_recorder.c) and [local dashboard service](host/api/server.py) |
 | Fault injection | [Guest scenario](tools/qnx/session.sh) and [IPC probes](tests/integration/sc_probe.c) |
@@ -110,7 +116,7 @@ The [nine scenarios](tests/fixtures/acceptance.csv) cover startup, periodic inpu
 
 The team created the decision core and scenarios in December 2026. H1 packages the original core with stricter input handling, independent regression checks and a reproducible QNX runner. [Design history](docs/decisions/0001-replay.md) records what was retained and why.
 
-H2 integrates the team's QNX isolation, trace and IPC experiments. [Integration decisions](docs/decisions/0002-native.md) explain which parts changed. All H1 events, including `TICK`, are file inputs. H2 uses simulated sources and real QNX timer pulses. Camera inference, sensor fusion, an ESP32 and physical controller validation remain future work. SafeCell is an educational prototype. It must never be used to protect people or operate machinery.
+H2 integrates the team's QNX isolation, trace and IPC experiments. [Integration decisions](docs/decisions/0002-native.md) explain which parts changed. All H1 events, including `TICK`, are file inputs. H2 uses simulated sources and real QNX timer pulses. H3 adds inference and fusion with file-based and synthetic tests. Physical optical calibration, webcam accuracy, ESP32 integration and operator trials remain open. SafeCell is an educational prototype. It must never be used to protect people or operate machinery.
 
 ## Third-party dependencies and license
 
