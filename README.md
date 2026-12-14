@@ -2,9 +2,24 @@
 
 **What happens when a sensor process is alive, but its data is dead?**
 
-[Open the QNX console](#native-qnx-console) · [Run the replay](#run-the-qnx-demo) · [Inspect the evidence](docs/qnx-evidence.md) · [MIT license](LICENSE)
+[Try the supervised camera](#supervised-camera-demonstration) · [Open the QNX console](#native-qnx-console) · [Run the replay](#run-the-qnx-demo) · [Inspect the evidence](docs/qnx-evidence.md) · [MIT license](LICENSE)
 
 SafeCell is a workshop training demonstrator for the QNX Global Hackathon 2026, Robotics & Medical. An instructor can replay a failed acquisition, see exactly when permission was withdrawn, and show why recovery requires two deliberate actions.
+
+**Supervised camera demo** lets you trigger an incident with your hand. OpenCV finds hand landmarks on the host. QNX OS 8.0 checks the projected red zone, withdraws the permit on entry and records the first cause. An independent ESP32 simulator reports its own output over a virtual serial link. You can also [verify the entire path with recorded images](#verify-without-a-camera).
+
+## What runs where
+
+| Component | Responsibility in the supervised profile |
+| --- | --- |
+| Browser and host | Capture video on request, run the palm and hand models locally and send landmark coordinates and metadata to QNX. |
+| QEMU | Run the QNX x86_64 guest and provide its virtual UART. |
+| QNX OS 8.0 | Run `sc-fusion --guard`, enforce IPC permissions, evaluate deadlines with monotonic timer pulses and authorize each board sample through policy B. |
+| ESP32 simulator outside QEMU | Apply correlated grants and revocations, expire its own lease and report the logical output independently. |
+
+The supervised profile is **simulator only**. No physical board, relay or motor is required. Camera video stays on the host. The training overlay measures projected overlap in pixels and cannot establish a physical stopping distance.
+
+## Project milestones
 
 **H3 · Hand awareness and sensor fusion** runs two OpenCV hand models locally. A separate QNX process measures projected separation and reconstructs workpiece motion from simulated mouse and photoelectric inputs. The [workcell guide](docs/workcell.md) distinguishes the video feed, supervised side-view replay and the independent first aid training guide.
 
@@ -44,7 +59,44 @@ make test-host
 
 This verifies the input fixture, exercises the C reader and compares every decision with the frozen oracle. The full results are in `build/host.csv`.
 
+## Supervised camera demonstration
+
+Complete the [private QNX setup](docs/native.md#private-installation) through `make vision-install` and `make prepare-h2`. Use the same private guest key and a shell with Node 22.12+ and the QNX SDP environment. Run only one dashboard at a time. If the reference dashboard is running, stop it with `make stop-dashboard` before switching profiles.
+
+```bash
+source "$HOME/qnx800/qnxsdp-env.sh"
+SC_DASHBOARD_PORT=8098 make dashboard-supervised
+```
+
+The first launch builds a separate private QNX image with an enforcing security policy. Open [Workcell on localhost](http://127.0.0.1:8098/) and check for **SUPERVISED** and **QNX connected**. The camera starts off.
+
+1. Select **Enable camera** in one browser tab. Show an open hand outside the yellow band until **HAND TRACKED** appears.
+2. Keep the hand visible. Select **Reset**, wait for **READY**, then select **Start**. Confirm both **QNX PERMIT 1** and **OUTPUT ON**.
+3. Move through yellow and into red. Compare the QNX decision with the simulator's independently reported output.
+4. Open **Incidents** to inspect the first cause and capture ID. Return to **Workcell**, move the hand back outside both bands and repeat **Reset** and **Start**.
+
+| Observation during a running session | QNX policy B | ESP32 simulator |
+| --- | --- | --- |
+| Hand reaches the yellow band with valid tracking | Warning, permit 1 | ON |
+| Hand enters the red rectangle | `ZONE_ENTRY`, permit 0 | OFF after revocation |
+| Tracking expires or the camera disconnects | `VISION_LOST`, permit 0 | OFF after revocation or lease expiry |
+| Hand returns after a lock | Locked until manual recovery | OFF |
+
+Policy A remains a heartbeat-only comparison. Only B can authorize a renewal. The [profile guide](docs/supervised.md) explains the 350 ms vision window, disconnect handling and recovery. This application setting provides no guarantee of physical response time.
+
+### Verify without a camera
+
+Leave the supervised dashboard running with the camera off. In a second terminal at the repository root, run the following command.
+
+```bash
+SC_DASHBOARD_PORT=8098 make verify-supervised
+```
+
+The [integration test](tests/controller/supervised.py) sends OpenCV Zoo example frames through the browser's binary input format. It checks the yellow warning, red entry, permit withdrawal, controller feedback, first cause, paused frames, lost visibility, camera disconnect and manual recovery. It also checks that a second camera owner and stale commands are rejected. The test leaves the simulator locked with its output off. It does not measure live camera accuracy.
+
 ## Native QNX console
+
+The reference profiles below run scripted faults. Their camera feeds are advisory. Use [the supervised profile](#supervised-camera-demonstration) for camera-driven permit withdrawal.
 
 Use Ubuntu 24.04 or WSL2, your licensed QNX SDP 8.0, QEMU, OpenSSH, Python 3.12 with venv, Node 22 and npm. Follow the [H2 setup and test guide](docs/native.md) for the private guest key and prerequisites. Start in the repository root.
 
@@ -102,6 +154,7 @@ Use `make build-qnx` to cross-compile without booting. Use `make verify-replay` 
 
 | What to inspect | Where to look |
 | --- | --- |
+| Supervised crossing and recovery | [Observation-only role](src/qnx/security/vision.pol), [guest fusion](src/qnx/fusion/sc_fusion_main.c), [supervisor](src/qnx/supervisor/sc_supervisor.c), [UART link](src/qnx/link/sc_link.c) and [end-to-end verification](tests/controller/supervised.py) |
 | Hand and workpiece observations | [OpenCV adapter](host/vision/detector.py), [guest input reader](src/qnx/fusion/sc_fusion_main.c), [C fusion rules](src/core/sc_fusion.c) and [guest equivalence tests](tests/vision/run.py) |
 | Native supervisor | [QNX IPC and pulses](src/qnx/supervisor/sc_supervisor.c), [role policy](src/qnx/security/safecell.pol) and [kernel trace verification](tools/qnx/verify_native.py) |
 | Observer isolation | [Read-only resource manager](src/qnx/statusfs/sc_statusfs.c), [history consumer](src/qnx/recorder/sc_recorder.c) and [local dashboard service](host/api/server.py) |
@@ -130,7 +183,9 @@ The [nine scenarios](tests/fixtures/acceptance.csv) cover startup, periodic inpu
 
 The team created the decision core and scenarios in December 2026. H1 packages the original core with stricter input handling, independent regression checks and a reproducible QNX runner. [Design history](docs/decisions/0001-replay.md) records what was retained and why.
 
-H2 integrates the team's QNX isolation, trace and IPC experiments. [Integration decisions](docs/decisions/0002-native.md) explain which parts changed. All H1 events, including `TICK`, are file inputs. H2 uses simulated sources and real QNX timer pulses. H3 adds inference and fusion with file-based and synthetic tests. Physical optical calibration, webcam accuracy, ESP32 integration and operator trials remain open. SafeCell is an educational prototype. It must never be used to protect people or operate machinery.
+H2 integrates the team's QNX isolation, trace and IPC experiments. [Integration decisions](docs/decisions/0002-native.md) explain which parts changed. All H1 events, including `TICK`, are file inputs. H2 uses simulated sources and real QNX timer pulses. H3 adds inference and fusion. H4 adds the independent controller and fault tests. The supervised profile connects these components in a camera-driven exercise with a simulated output.
+
+Physical optical calibration, webcam accuracy, physical ESP32 validation and operator trials remain open. SafeCell is an educational prototype. It must never be used to protect people or operate machinery.
 
 ## Third-party dependencies and license
 

@@ -1,6 +1,7 @@
 import {useEffect, useState} from "react"
 
 export type Row = {
+  generation:number, vision:string, vision_capture:number, lost:number,
   id: number, ms: number, session: number, seq: number, a: string, b: string,
   permit: number, renew: number, reason: string, first: string, sample: number | null,
   heartbeat: number | null, limit: number, accepted: number, rejected: number,
@@ -13,6 +14,7 @@ export type Incident = {
 export type Detail = Incident & {rows: Row[]}
 export type Point = [number, number | null, number | null]
 export type Frame = {
+  profile?:string
   has_controller?:boolean
   controller?: {state:string, logical_output:number, session:number, ack:number, boot:number, expiries:number|null, origin?:string}|null
   run_id: string, connected: boolean, current: Row | null, last_ms: number | null,

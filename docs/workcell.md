@@ -1,5 +1,7 @@
 # Workcell, vision and first aid
 
+This guide describes the reference profile. The optional [supervised simulator](supervised.md) uses a separate QNX observation role and lets camera detections withdraw simulated permission.
+
 H3 runs as a hardware-free exercise. The two panels on the Workcell screen intentionally show different inputs. The camera panel processes pixels. The side view plays a coordinated synthetic exercise. Both use the same projection code inside QNX.
 
 ## Setup

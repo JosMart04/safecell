@@ -1,4 +1,6 @@
 import {lazy, Suspense, useEffect, useRef, useState} from "react"
+import type {Frame} from "./data"
+import {Supervision} from "./Supervision"
 const Table=lazy(()=>import("./Table"))
 import {Camera, CameraOff, Focus, MoveHorizontal, ScanLine, SlidersHorizontal, Video, Volume2, VolumeX} from "lucide-react"
 
@@ -57,7 +59,9 @@ export function useVisible() {
   return visible
 }
 
-export function Preview({expanded}:{expanded:boolean}) {
+export function Preview({expanded,guard}:{expanded:boolean,guard?:Frame}) {
+  const guarded=!!guard
+  const [owner,setOwner]=useState("")
   const visible=useVisible()
   const video=useRef<HTMLVideoElement>(null)
   const [source,change]=useState<"camera"|"clip">("clip")
@@ -103,10 +107,12 @@ export function Preview({expanded}:{expanded:boolean}) {
   const [compact,shrink]=useState(false)
   const [stalled,stale]=useState(false)
   useEffect(()=>{
-    const scroll=()=>shrink(window.scrollY>260 && window.innerWidth<891)
+    const scroll=()=>shrink(window.scrollY>260 && window.innerWidth<(guarded?620:891))
+    scroll()
     window.addEventListener("scroll",scroll)
-    return ()=>window.removeEventListener("scroll",scroll)
-  },[])
+    window.addEventListener("resize",scroll)
+    return ()=>{window.removeEventListener("scroll",scroll);window.removeEventListener("resize",scroll)}
+  },[guarded])
   async function toggle(device?:string) {
     note("")
     if(source==="camera" && !device) {
@@ -121,7 +127,7 @@ export function Preview({expanded}:{expanded:boolean}) {
         video:{width:{ideal:640},height:{ideal:480},frameRate:{ideal:30},
           ...(device?{deviceId:{exact:device}}:{facingMode:"user"})},audio:false})
       next.getVideoTracks()[0].onended=()=>{
-        note("Camera disconnected. Showing the example clip.")
+        note(guarded?"Camera disconnected. Reconnect to reset the simulator.":"Camera disconnected. Showing the example clip.")
         assign(null);change("clip");move(baseZone);edit(false);enableSound(false)
       }
       set(null);assign(next);change("camera");move(baseZone);edit(false);measure(0)
@@ -136,9 +142,10 @@ export function Preview({expanded}:{expanded:boolean}) {
     return ()=>{stream?.getTracks().forEach(track=>track.stop());player.srcObject=null}
   },[stream])
   // Away from Workcell the example clip sleeps. Only a live camera keeps a monitor on other pages.
-  const active=(visible && expanded) || !!stream
+  const active=(visible && expanded && !guarded) || !!stream
   useEffect(()=>{
-    if(!active){set(null);return}
+    setOwner("")
+    if(!active){set(null);stale(false);return}
     let disposed=false, connection:WebSocket, retry:number, callback=0, watchdog:number
     const player=video.current!
     const canvas=document.createElement("canvas")
@@ -180,20 +187,24 @@ export function Preview({expanded}:{expanded:boolean}) {
     }
     function connect() {
       set(null);stale(false)
-      const url=address+"vision?source="+source+"&zone="+zone.join(",")
+      const url=(guarded?"ws://"+location.host+"/api/v1/supervised/camera":address+"vision")+
+        "?source="+source+"&zone="+zone.join(",")
       connection=new WebSocket(url)
-      connection.onopen=()=>{if(!disposed){timeout();request()}}
+      connection.onopen=()=>{if(!disposed && !guarded){timeout();request()}}
       connection.onmessage=e=>{
         if(disposed)return
-        const row:Result=JSON.parse(e.data)
+        const row=JSON.parse(e.data)
+        if(guarded && row.ready){setOwner(row.owner);note("");timeout();request();return}
         if(stream)measure(Math.round(performance.now()-sent))
         if(stream && (row.capture!==pendingId || performance.now()-sent>=350)){
           set(null);stale(true)
         } else {set(row);stale(false)}
         timeout();request()
       }
-      connection.onclose=()=>{
+      connection.onclose=e=>{
         if(disposed)return
+        setOwner("")
+        if(guarded)note(e.code===1008?"Camera in use. Stop it in the other SafeCell tab.":"Reconnecting to QNX…")
         set(null);stale(true)
         cancel()
         retry=window.setTimeout(connect,2000)
@@ -206,19 +217,22 @@ export function Preview({expanded}:{expanded:boolean}) {
       cancel()
       connection.close()
     }
-  },[stream,source,zone,active])
+  },[stream,source,zone,active,guarded])
 
   // Only a live camera keeps a compact monitor pinned while scrolling. The example clip scrolls away.
   const mini=!expanded || (compact && !tuning && !!stream)
-  const label=data?.vision || (stalled?"VISION STALE":"CONNECTING")
-  return <aside className={"preview panel"+(mini?" mini":"")+(!expanded && !stream?" dormant":"")+(alert?(alert==="Zone entry"?" entered":" near"):"")}>
+  const idle=guarded && !stream
+  const label=idle?"CAMERA OFF":data?.vision || (stalled?"VISION STALE":"CONNECTING")
+  return <><aside className={"preview panel"+(mini?" mini":"")+(!expanded && !stream?" dormant":"")+(alert?(alert==="Zone entry"?" entered":" near"):"")}>
     <div className="heading"><h2><Video/>Camera</h2>
-      <span className={"origin "+(stream?"mint":"")}><i className="dot"/>{stream?"Local video":"Example clip"}</span>
+      <span className={"origin "+(stream?"mint":"")}><i className="dot"/>{stream?"Local video":idle?"Standby":"Example clip"}</span>
     </div>
     <div className="view">
       <video hidden={!stream} autoPlay muted playsInline ref={video} aria-label="Laptop camera preview"/>
       {!stream && data?.image && <img src={"data:image/jpeg;base64,"+data.image} alt="OpenCV Zoo sample video"/>}
-      {!stream && !data?.image && <span>{stalled?"No feed":"Connecting to QNX…"}</span>}
+      {idle?<div className="guard-idle"><CameraOff/><span>Camera is off</span>
+        <button className="primary" disabled={pending} onClick={()=>void toggle()}><Camera/>{pending?"Requesting…":"Enable camera"}</button></div>:
+        !stream && !data?.image && <span>{stalled?"No feed":"Connecting to QNX…"}</span>}
       <svg viewBox="0 0 640 480" aria-label="Projected camera zone and hand landmarks">
         {stream && <rect x={zone[0]-55} y={zone[1]-55} width={zone[2]+110} height={zone[3]+110}
           rx="55" stroke="#ffcd66" strokeWidth="2" strokeDasharray="6 6" fill="#ffbd60" fillOpacity={alert ? .12 : .035}/>}
@@ -227,19 +241,19 @@ export function Preview({expanded}:{expanded:boolean}) {
           fill="none" stroke="white" strokeDasharray="4 3" strokeWidth="3"/>}
         <Traces hands={data?.hands||[]}/>
       </svg>
-      <small>{stream?"CAMERA":"PRERECORDED"} · {data?.hands.length??0} {data?.hands.length===1?"HAND":"HANDS"}
+      <small>{stream?"CAMERA":idle?"LOCAL VIDEO":"PRERECORDED"} · {data?.hands.length??0} {data?.hands.length===1?"HAND":"HANDS"}
         {data?.quality==="UNCERTAIN"?" · UNCERTAIN":""}</small>
     </div>
     <div className="reading"><div><strong className={tint(label)}>{label}</strong>
       <div role="alert" className="hand-alert">{alert && (alert+" · Move back")}</div></div>
       <span>{data?.distance!=null?data.distance+" px":"— px"}</span></div>
-    <div className="preview-actions">
+    {!idle && <div className="preview-actions">
       <button className="secondary" disabled={pending} onClick={()=>void toggle()}>
         {stream?<CameraOff/>:<Camera/>}{stream?"Stop camera":pending?"Requesting…":"Enable camera"}</button>
       {stream && !mini && <button className="secondary" aria-pressed={sound}
         onClick={()=>sound?enableSound(false):soundOn()}>{sound?<Volume2/>:<VolumeX/>}{sound?"Mute":"Sound"}</button>}
       {!mini && <button className="secondary" onClick={()=>{adjust(zone);edit(!tuning)}}><Focus/>{tuning?"Cancel":"Zone"}</button>}
-    </div>
+    </div>}
     {message && <p className="warning">{message}</p>}
     {stream && !mini && devices.length>1 && <select className="device" aria-label="Camera source"
       value={stream.getVideoTracks()[0].getSettings().deviceId} disabled={pending}
@@ -253,11 +267,12 @@ export function Preview({expanded}:{expanded:boolean}) {
       <button className="secondary" onClick={()=>{move(draft);edit(false)}}>Apply zone</button>
       <button className="link" onClick={()=>adjust(baseZone)}>Restore</button>
     </div>}
-    {!mini && <p className="hint">{stream?
+    {!mini && <p className="hint">{idle?"Local processing only. No audio capture or video recording.":stream?
       <>{zone===baseZone?"Default":"Custom"} zone · 55 px warning band · {latency && data?latency+" ms round trip":"Waiting for results"}<br/>
-      Advisory only. No detection does not mean clear. No recording.</>:
+      {guarded?"Changing the zone or camera interrupts supervision.":"Advisory only."} No detection does not mean clear. No recording.</>:
       <><a href="https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/palm_detection_mediapipe" target="_blank" rel="noreferrer">OpenCV Zoo · Apache 2.0</a> · Prerecorded annotations. Mint landmarks are local. Camera and sounds are off.</>}</p>}
   </aside>
+  {guard && expanded && <Supervision frame={guard} owner={owner} camera={!!stream} result={data}/>}</>
 }
 
 function Schematic({row}:{row:Result}) {

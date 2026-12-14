@@ -6,7 +6,7 @@
 enum { REPLAY, CLIP, CAMERA, BENCH };
 enum { DISCONNECTED, UNCERTAIN, VISIBLE };
 enum { NONE, RESET, START };
-enum { SC_POINTS = 21, SC_MAX_HANDS = 2, SC_VISION_MS = 350 };
+enum { SC_POINTS = 21, SC_MAX_HANDS = 2, SC_VISION_MS = 350, SC_WARNING_PX = 55 };
 typedef struct { int x, y; } point_t;
 typedef struct {
     int mode, session, seq, now, capture, captured, quality;

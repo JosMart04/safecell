@@ -33,5 +33,23 @@ int main(void)
     event(&b, SC_EV_RELEASE, start + 103, 0);
     assert(event(&b, SC_EV_RESET, start + 104, 0).state == SC_LOCKED);
     puts("PASS  Clock wrap, expiry precedence and first cause");
+    sc_core_t a;
+    sc_init(&a, SC_MODE_A_HEARTBEAT, 100);
+    sc_init(&b, SC_MODE_B_FRESHNESS, 100);
+    sc_core_t *pair[] = {&a, &b};
+    for (int i = 0; i < 2; ++i) {
+        event(pair[i], SC_EV_SAMPLE, 0, 1);
+        event(pair[i], SC_EV_RESET, 1, 0);
+        assert(event(pair[i], SC_EV_START, 2, 0).allow);
+        event(pair[i], SC_EV_ZONE_ENTRY, 3, 42);
+    }
+    assert(a.state == SC_RUNNING && b.state == SC_LOCKED && b.first_cause == SC_R_ZONE_ENTRY);
+    event(&b, SC_EV_VISION_LOST, 4, 42);
+    assert(b.first_cause == SC_R_ZONE_ENTRY && !event(&b, SC_EV_START, 5, 0).allow);
+    event(&b, SC_EV_RESET, 6, 0);
+    assert(event(&b, SC_EV_VISION_LOST, 7, 43).reason == SC_R_VISION_LOST);
+    event(&b, SC_EV_RESET, 8, 0);
+    assert(event(&b, SC_EV_ZONE_ENTRY, 100, 44).reason == SC_R_STALE);
+    puts("PASS  Vision locks B, preserves first cause and respects sample expiry");
     return 0;
 }

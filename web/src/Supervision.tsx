@@ -1,0 +1,67 @@
+import {useState} from "react"
+import {Cpu, LockKeyhole, Play, RotateCcw, ShieldCheck, ScanLine} from "lucide-react"
+import type {Frame} from "./data"
+import type {Result} from "./Workcell"
+
+export function Supervision({frame, owner, camera, result}:{
+  frame:Frame, owner:string, camera:boolean, result:Result|null
+}) {
+  const r=frame.current, board=frame.controller
+  const [sending,send]=useState("")
+  const [error,report]=useState("")
+  const ready=r?.b==="READY", running=r?.b==="RUNNING"
+  const tracked=r?.vision==="TRACKED" && result?.vision==="HAND TRACKED" && result.quality==="VISIBLE"
+  const canAct=!!owner && !!camera && !!board && tracked && !sending && !r?.lost
+  const reason=r?.first==="ZONE_ENTRY"?"Hand entered the red zone":
+    r?.first==="VISION_LOST"?"Hand tracking was lost":r?.reason.replaceAll("_"," ")
+  const step=!r || !board?"Waiting for QNX and the ESP32 simulator.":
+    r.lost?"Controller disconnected. Restart the simulator session.":
+    !camera?"Enable the camera and show an open hand to the left of the red box.":
+    !owner?"Connecting to the camera stream…":
+    running?"Move your hand into the red box. Watch the QNX permit and the simulated output.":
+    !tracked?"Keep one hand in view, outside the yellow band. Wait for HAND TRACKED.":
+    ready?"Reset accepted. Select Start while your hand stays in view.":
+    "Hand tracked. Select Reset, then Start. Keep your hand in view."
+  async function operate(action:"RESET"|"START"){
+    if(!canAct || !r)return
+    report("");send(action)
+    try {
+      const response=await fetch("/api/v1/supervised/"+action+"/"+r.generation,{
+        method:"POST",headers:{"X-SafeCell-Owner":owner}})
+      if(!response.ok)throw Error()
+    }catch{report("Check the latest QNX state and hand tracking before trying again.")}
+    finally{send("")}
+  }
+  return <div className="work-right guard-stack">
+    <section className="panel">
+      <div className="heading"><h2><ShieldCheck/>QNX supervisor</h2><span className="origin">Policy B</span></div>
+      <div className={"verdict "+(running?"mint":ready?"amber":"red")}>
+        <div className="large-icon">{running?<ShieldCheck/>:<LockKeyhole/>}</div>
+        <div><small>SESSION</small><strong>{r?.b??"UNKNOWN"}</strong></div>
+        <div className="permit"><small>QNX PERMIT</small><strong>{r?.permit??"—"}</strong></div>
+      </div>
+      {r?.b==="LOCKED" && r.reason!=="BOOT" && <p role="alert" className="guard-cause">First cause · {reason}</p>}
+      <p className="explain" aria-live="polite">{step}</p>
+      <div className="guard-actions">
+        <button className="primary" disabled={!canAct || r?.b!=="LOCKED"} onClick={()=>void operate("RESET")}><RotateCcw/>{sending==="RESET"?"Resetting…":"Reset"}</button>
+        <button className="primary" disabled={!canAct || !ready} onClick={()=>void operate("START")}><Play/>{sending==="START"?"Starting…":"Start"}</button>
+      </div>
+      {error && <p className="amber" role="alert">{error}</p>}
+    </section>
+    <section className="panel">
+      <div className="heading"><h2><Cpu/>ESP32 simulator</h2>
+        <strong className={"guard-output "+(board?.logical_output?"mint":"muted")}>
+          <i className="dot"/>OUTPUT {board?(board.logical_output?"ON":"OFF"):"UNKNOWN"}</strong></div>
+      <div className="guard-readings">
+        <div><small>Controller</small><b>{board?.state??"Unknown"}</b></div>
+        <div><small>Board ACK</small><b>{board?.ack?"#"+board.ack:"—"}</b></div>
+        <div><small>Vision input</small><b>{r?.vision??"Unknown"}</b></div>
+      </div>
+    </section>
+    <section className="panel guard-guide">
+      <h2><ScanLine/>Try a crossing</h2>
+      <p><b className="amber">Yellow</b> warns. <b className="red">Red</b> withdraws the permit. If tracking expires, QNX locks the session too.</p>
+      <p>Move back into view and select Reset, then Start. Returning your hand alone cannot restart the simulator.</p>
+    </section>
+  </div>
+}

@@ -8,6 +8,19 @@ button.aid-button:hover,.real:hover {background:#633637;color:white}
 .work-grid {display:grid;grid-template-columns:minmax(0,.94fr) minmax(0,1.18fr);gap:20px;align-items:start}
 .work-grid .preview {position:sticky;top:85px;z-index:3}
 .work-right {display:grid;gap:16px;min-width:0}
+.guard-idle {display:grid;gap:14px;justify-items:center;position:relative;right:12%;z-index:1}
+.guard-idle>.lucide {width:34px;height:34px}
+.guard-actions,.guard-readings {display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.guard-actions button {min-height:42px}
+.guard-stack .explain {min-height:3em;line-height:1.5}
+.guard-cause {margin-top:12px;font-weight:600;color:var(--red)}
+.guard-output {display:flex;align-items:center;gap:7px;font:600 13px monospace}
+.guard-output.mint .dot {box-shadow:0 0 10px var(--mint)}
+.guard-readings {grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line);margin-top:16px;padding-top:14px}
+.guard-readings small {display:block;color:var(--dim);margin-bottom:6px}
+.guard-readings b {font:600 13px monospace}
+.guard-guide p {margin-top:10px;color:#b6c4d0;line-height:1.5}
+@media(max-width:480px){.guard-readings b,.guard-output{font-size:11px}.guard-output{white-space:nowrap}}
 .origin,.reading,.preview-actions,.aidcontrols,.readouts,.urgent,.lookup,.refs {display:flex;align-items:center;gap:10px}
 .origin {font-size:12px;color:#afbdcb}
 .origin.mint {color:var(--mint)}
@@ -161,6 +174,31 @@ button.aid-button:hover,.real:hover {background:#633637;color:white}
   .aid-button {margin-left:4px}
 }
 
+/* Keep both decisions in view alongside the camera on narrow desktop panels. */
+@media(max-width:890px) {
+  .supervised-title>button {display:none}
+  .supervised-title {margin:16px 0}
+  .supervised-title .lede {display:none}
+}
+@media(min-width:620px) and (max-width:890px) {
+  .work-grid.supervised {grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+  .work-grid.supervised .preview:not(.mini) {position:sticky;top:116px}
+  .supervised .panel {padding:13px}
+  .supervised .heading {height:auto;gap:6px;flex-wrap:wrap}
+  .supervised h2 {font-size:14px;gap:5px}
+  .supervised .preview-actions {gap:6px}
+  .supervised .preview-actions button {font-size:12px;padding:8px}
+  .supervised .preview-actions button svg {display:none}
+  .supervised .large-icon {display:none}
+  .supervised .verdict strong {font-size:22px}
+  .supervised .explain,.supervised .guard-guide p,.guard-cause {font-size:13px}
+  .guard-stack {gap:12px}
+  .guard-idle {gap:8px;right:14%}
+  .guard-idle>.lucide {width:22px;height:22px}
+  .guard-idle button.primary {font-size:12px;padding:8px 10px}
+  .guard-output,.guard-readings b {font-size:11px}
+  .guard-readings {gap:5px}
+}
 /* Sensor bench: one action per source, status chips and copyable commands. */
 .chip {display:inline-flex;align-items:center;gap:7px;font:600 11px/1 "Segoe UI",sans-serif;letter-spacing:.6px;
   text-transform:uppercase;padding:5px 9px;border-radius:20px;border:1px solid currentColor;opacity:.9}

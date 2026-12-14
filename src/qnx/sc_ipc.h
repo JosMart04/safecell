@@ -17,7 +17,8 @@
 #define SC_HISTORY 8192
 #define SC_TICK (_PULSE_CODE_MINAVAIL + 1)
 
-enum { REGISTER = _IO_MAX + 1, SAMPLE, HEARTBEAT, COMMAND, STATUS, HISTORY };
+enum { REGISTER = _IO_MAX + 1, SAMPLE, HEARTBEAT, COMMAND, STATUS, HISTORY, VISION };
+enum { V_OFF, V_WAIT, V_TRACKED, V_NEAR, V_ENTRY, V_UNCERTAIN, V_STALE };
 
 typedef struct {
     uint16_t type, version;
@@ -32,6 +33,7 @@ typedef struct {
     uint32_t accepted, rejected, denied, malformed, ticks, lost;
     uint8_t a, b, reason_a, reason, first, stop, renew, source_lost;
     uint64_t generation;
+    uint32_t vision, vision_capture;
 } status_t;
 
 typedef struct {

@@ -41,6 +41,20 @@ class TestMonitor(unittest.TestCase):
         self.assertTrue(detail["recovered"])
         self.assertEqual(len(detail["rows"]), 6)
 
+    def test_manual_recovery_after_post_roll(self):
+        m = Monitor(supervised=True)
+        m.ingest(row(1, 10))
+        m.ingest(dict(row(2, 30, "LOCKED", "ZONE_ENTRY"), first="ZONE_ENTRY", reason="ZONE_ENTRY"))
+        m.ingest(row(3, 6000, "LOCKED"))
+        m.ingest(row(4, 7900, "READY", "RESET"))
+        self.assertFalse(m.detail(2)["recovered"])
+        m.ingest(row(5, 9000, event="START"))
+        capture = m.detail(2)
+        self.assertTrue(capture["recovered"])
+        self.assertEqual(capture["first"], "ZONE_ENTRY")
+        self.assertEqual(capture["profile"], "SUPERVISED")
+        self.assertEqual([r["id"] for r in capture["rows"]], [1, 2, 4, 5])
+
     def test_late_heartbeat_expiry_and_gaps(self):
         self.m.ingest(row(1, 0))
         self.m.ingest(row(2, 100, "LOCKED"))

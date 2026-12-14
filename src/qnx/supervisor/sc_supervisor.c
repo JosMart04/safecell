@@ -10,6 +10,7 @@
 #include <sys/trace.h>
 #include "sc_ipc.h"
 #include "sc_pair.h"
+#include "sc_fusion.h"
 
 static pair_t pair;
 static status_t state;
@@ -17,6 +18,10 @@ static record_t ring[SC_HISTORY];
 static int source = -1;
 static pid_t producer;
 static secpol_permission_t *sample, *heartbeat, *command, *observe;
+static secpol_permission_t *observation;
+static int camera = -1;
+static pid_t camera_pid;
+static uint64_t vision_until;
 
 static bool is_type(const char *expected)
 {
@@ -32,6 +37,10 @@ static bool protect(void)
     heartbeat = secpol_get_permission(NULL, "safecell", "heartbeat", 0);
     command = secpol_get_permission(NULL, "safecell", "command", 0);
     observe = secpol_get_permission(NULL, "safecell", "observe", 0);
+    if (state.vision != V_OFF) {
+        observation = secpol_get_permission(NULL, "safecell", "observation", 0);
+        if (!observation) return false;
+    }
     return sample && heartbeat && command && observe &&
            secpol_transition_type(NULL, NULL, 0) == 0 && is_type("sc_supervisor_t__run");
 }
@@ -42,6 +51,7 @@ static secpol_permission_t *permission(uint16_t type)
     case REGISTER: case SAMPLE: return sample;
     case HEARTBEAT: return heartbeat;
     case COMMAND: return command;
+    case VISION: return observation;
     case STATUS: case HISTORY: return observe;
     default: return NULL;
     }
@@ -93,6 +103,47 @@ static void feed(sc_event_t ev, uint64_t now, uint64_t capture, bool check)
     ring[(state.id - 1) % SC_HISTORY] = (record_t){state, ev, capture, check};
 }
 
+/* Only a fresh tracked hand outside the warning band admits a manual reset or start.
+ * A brief missed detection cannot extend the last observation's deadline. */
+static void expire_vision(uint64_t now)
+{
+    if (vision_until && now >= vision_until) {
+        vision_until = 0;
+        state.vision = V_STALE;
+        if (pair.b.state != SC_LOCKED)
+            feed((sc_event_t){SC_EV_VISION_LOST, state.session, state.vision_capture, V_STALE}, now, 0, false);
+    }
+}
+
+static int vision_input(request_t m, struct _msg_info *info, uint64_t now)
+{
+    if (m.session != state.session || !m.seq || m.value < V_TRACKED || m.value > V_STALE ||
+        !m.cursor || m.cursor > m.time_ms) return EINVAL;
+    if (camera == -1) {
+        camera = info->scoid;
+        camera_pid = info->pid;
+        ++state.generation;
+    }
+    if (camera != info->scoid || camera_pid != info->pid) return EBUSY;
+    if (m.seq <= state.vision_capture) return ESTALE;
+    state.vision_capture = m.seq;
+    state.vision = m.value;
+    if (m.value == V_ENTRY) {
+        vision_until = 0;
+        if (pair.b.state != SC_LOCKED)
+            feed((sc_event_t){SC_EV_ZONE_ENTRY, m.session, m.seq, m.value}, now, m.cursor, false);
+    } else if (now - m.cursor >= SC_VISION_MS || m.value == V_STALE) {
+        state.vision = V_STALE;
+        vision_until = 0;
+        if (pair.b.state != SC_LOCKED)
+            feed((sc_event_t){SC_EV_VISION_LOST, m.session, m.seq, m.value}, now, m.cursor, false);
+    } else if (m.value == V_TRACKED || m.value == V_NEAR) {
+        /* The previous QNX reply precedes acquisition of this frame. */
+        vision_until = m.cursor + SC_VISION_MS;
+    }
+    return EOK;
+}
+
 static bool operator_action(int32_t action)
 {
     return action == SC_EV_RESET || action == SC_EV_START || action == SC_EV_ESTOP ||
@@ -109,6 +160,7 @@ static int handle(request_t m, struct _msg_info *info, uint64_t now)
     }
     if (m.type != SAMPLE && (!m.time_ms || m.time_ms > now ||
                               now - m.time_ms >= SC_TIMEOUT_MS)) return ETIMEDOUT;
+    if (m.type == VISION) return vision_input(m, info, now);
     if (m.type != SAMPLE && m.type != COMMAND && (m.value || m.seq)) return EINVAL;
     if (m.type != COMMAND && m.type != HISTORY && m.cursor) return EINVAL;
     if (m.type != SAMPLE && m.type != COMMAND && m.type != REGISTER && m.session) return EINVAL;
@@ -131,6 +183,10 @@ static int handle(request_t m, struct _msg_info *info, uint64_t now)
     case COMMAND:
         if (!operator_action(m.value)) return EINVAL;
         if (m.session != state.session || m.cursor != state.generation) return ESTALE;
+        if (observation && (m.value == SC_EV_RESET || m.value == SC_EV_START) &&
+            (state.vision != V_TRACKED || !vision_until || source == -1 ||
+             sc_ref_age(&pair.b, now) >= state.limit ||
+             pair.b.state != (m.value == SC_EV_RESET ? SC_LOCKED : SC_READY))) return EAGAIN;
         if (m.value == SC_EV_SESSION) {
             if (source != -1 || !state.source_lost || m.seq <= state.session) return EINVAL;
         } else if (m.seq) return EINVAL;
@@ -169,10 +225,20 @@ static void serve(int chid)
             return;
         }
         if (!rcvid) {
+            expire_vision(now);
             if (rx.pulse.code == SC_TICK) {
                 ++state.ticks;
                 feed((sc_event_t){.type = SC_EV_TICK}, now, 0, false);
             } else if (rx.pulse.code == _PULSE_CODE_DISCONNECT) {
+                if (camera == rx.pulse.scoid) {
+                    camera = -1;
+                    ++state.generation;
+                    state.vision = V_WAIT;
+                    vision_until = 0;
+                    if (pair.b.state != SC_LOCKED)
+                        feed((sc_event_t){SC_EV_VISION_LOST, state.session, state.vision_capture, V_WAIT}, now, 0, false);
+                    state.vision_capture = 0;
+                }
                 if (source == rx.pulse.scoid) {
                     source = -1;
                     ++state.lost;
@@ -194,6 +260,7 @@ static void serve(int chid)
             continue;
         }
         /* A query must never return an expired permit, even if a pulse is pending. */
+        expire_vision(now);
         if ((pair.b.state != SC_LOCKED && sc_ref_age(&pair.b, now) >= state.limit) ||
             (pair.a.state != SC_LOCKED && sc_ref_age(&pair.a, now) >= state.limit)) {
             feed((sc_event_t){.type = SC_EV_TICK}, now, 0, true);
@@ -214,6 +281,10 @@ static void serve(int chid)
 int main(int argc, char **argv)
 {
     long limit = SC_DEFAULT_STALE_MS;
+    if (argc == 4 && !strcmp(argv[3], "--supervised")) {
+        state.vision = V_WAIT;
+        --argc;
+    }
     if (argc == 3 && !strcmp(argv[1], "-S")) {
         char *end;
         limit = strtol(argv[2], &end, 10);

@@ -28,6 +28,8 @@ function Decision({row:r}: {row: Row | null}) {
   const explanation = !r ? "Telemetry lost. Treat the permit as withdrawn." :
     s==="RUNNING" ? "Fresh samples are arriving. Policy B permits the simulated session." :
     s==="READY" ? "Reset accepted. A separate START command is required." :
+    r.reason==="ZONE_ENTRY" ? "A hand entered the red zone. Return to Workcell to reset and start." :
+    r.reason==="VISION_LOST" ? "Tracking was lost. Show a hand outside the warning band before resetting." :
     r.reason==="BOOT" ? "Waiting for the first reset and start." :
     (r.sample ?? Infinity) >= r.limit ? "Sample expired. Restore acquisition, then reset and start." :
     "Acquisition restored. Reset and start are still required."
@@ -61,7 +63,8 @@ function Controller({frame}:{frame:Frame|null}) {
     ].map(([name,value])=><div key={name}><small>{name}</small><b>{value??"Unknown"}</b></div>)}</div>
     <p className="hint">{serial
       ?"Physical serial link · The board expires its own lease. Board ACK shows the last grant relayed. Relay contact and rotation are not instrumented."
-      :"Virtual UART · The simulator expires its own lease. The scripted operator opens a new session, resets and starts. No physical devices."}</p>
+      :frame?.profile==="SUPERVISED"?"Virtual UART · The simulator expires its own lease. Reset and start from Workcell.":
+      "Virtual UART · The simulator expires its own lease. The scripted operator opens a new session, resets and starts. No physical devices."}</p>
   </section>
 }
 
@@ -174,7 +177,8 @@ function Replay({item,back}: {item:Detail,back:()=>void}) {
       <div className="milestones">{milestones.map(([label,i])=>
         <button key={label} disabled={i<0} className={index===i?"selected":""} onClick={()=>go(i)}>{label}</button>)}</div>
       <p>Event <code>#{row.id} · {row.event}</code> · Last accepted sample <code>#{row.seq}</code> ·
-        {item.cause==="TICK"?" Timer pulse":" IPC freshness check"} triggered the lock at {clock(item.ms)} guest uptime.</p>
+        {item.cause==="TICK"?" Timer pulse":item.cause==="ZONE_ENTRY"?" A hand crossing":
+          item.cause==="VISION_LOST"?" Loss of tracking":" IPC freshness check"} triggered the lock at {clock(item.ms)} guest uptime.</p>
       {item.gaps>0 && <p className="red">This recording has gaps.</p>}
       {!item.recovered && <p className="amber">This snapshot ends before recovery. Reopen it from Incidents after the restart.</p>}
     </section>
@@ -208,6 +212,7 @@ const ledes=[
 
 function App() {
   const frame=useTelemetry()
+  const supervised=frame?.profile==="SUPERVISED"
   const [page,setPage]=useState(5)
   const [bench,setBench]=useState(location.hash==="#bench")
   const [available,enableBench]=useState(false)
@@ -238,7 +243,12 @@ function App() {
       <button className="aid-button" onClick={()=>nav(6)}><HeartPulse/>First aid</button>
     </div></header>
     <main className="wrap">
-      {page===5 && <div className="title"><div><h1>Workcell <span className="tag"><FlaskConical/>{bench&&available?"Bench":"Simulation"}</span></h1>
+      {page===5 && supervised && <div className="title supervised-title"><div>
+        <h1>Workcell <span className="tag"><FlaskConical/>Supervised</span></h1>
+        <div className="meta">QNX OS 8.0 <i/> ESP32 simulator <i/> No physical outputs</div>
+        <p className="lede">A hand entering the red zone withdraws the QNX permit. The simulator reports its own output.</p>
+      </div><button className="secondary" onClick={()=>nav(2)}>Incidents <ArrowRight/></button></div>}
+      {page===5 && !supervised && <div className="title"><div><h1>Workcell <span className="tag"><FlaskConical/>{bench&&available?"Bench":"Simulation"}</span></h1>
         <div className="meta">QNX OS 8.0 <i/> {bench&&available?"Advisory":"Replay"} <i/> No physical outputs</div>
         <p className="lede">{bench&&available
           ?"Real camera and mouse observations run through the same QNX fusion process. They stay advisory."
@@ -247,14 +257,15 @@ function App() {
           <button aria-pressed={!bench} onClick={()=>{history.replaceState(null,"","/");setBench(false)}}><FlaskConical/>Simulation</button>
           <button aria-pressed={bench} onClick={()=>{history.replaceState(null,"","/#bench");setBench(true)}}><Radio/>Sensor bench</button>
         </div>:<button className="secondary" onClick={()=>nav(0)}>Session monitor <ArrowRight/></button>}</div>}
-      {page===5 && !(bench&&available) && <Guide go={target=>{
+      {page===5 && !supervised && !(bench&&available) && <Guide go={target=>{
         if(target==="bench"){history.replaceState(null,"","/#bench");setBench(true);window.scrollTo(0,0)}
         else if(target==="table")document.querySelector(".perspective")?.scrollIntoView({behavior:"smooth",block:"center"})
         else nav(target)
       }} bench={available}/>}
-      {bench && available && page===5?<Bench/>:<div className={page===5?"work-grid":page===6?"work-grid assistance":"persistent"}>
-        <Preview expanded={page===5}/>
-        {page===5 && <Workcell/>}
+      {bench && available && !supervised && page===5?<Bench/>:<div className={page===5?(supervised?"work-grid supervised":"work-grid"):page===6?"work-grid assistance":"persistent"}>
+        {frame && <Preview expanded={page===5} guard={supervised?frame:undefined}/>}
+        {page===5 && frame && !supervised && <Workcell/>}
+        {!frame && page===5 && <div className="panel">Waiting for QNX telemetry…</div>}
         {page===6 && <Assistance/>}
       </div>}
       {page<5 && <>
@@ -263,8 +274,8 @@ function App() {
         <div className="title"><div>
           <h1>{["Session monitor","Fault lab","Incidents","Diagnostics","About SafeCell"][page]}
             {page<4 && <span className="tag"><FlaskConical/>Simulation</span>}</h1>
-          <div className="meta">QNX OS 8.0 <i/> Reference profile <i/> {r?"Session "+String(r.session).padStart(2,"0"):"Telemetry unavailable"}</div>
-          {page<4 && <p className="lede">{ledes[page]}</p>}
+          <div className="meta">QNX OS 8.0 <i/> {supervised?"Supervised":"Reference"} profile <i/> {r?"Session "+String(r.session).padStart(2,"0"):"Telemetry unavailable"}</div>
+          {page<4 && <p className="lede">{supervised && page===1?"Review a hand crossing or a loss of tracking. Only manual actions restart the simulator.":ledes[page]}</p>}
         </div>
         {page===0 && <button className="primary" disabled={!recovered} onClick={()=>recovered && open(recovered)}>
           <RotateCcw/>Replay last recovery</button>}</div>
@@ -273,7 +284,8 @@ function App() {
           <Incidents items={incidents} open={open} all={()=>nav(2)}/><Sources row={r} linked={!!frame?.has_controller}/>
         </div>}
         {(page===0 || page===1) && frame?.has_controller && <Controller frame={frame}/>}
-        {page===1 && <div className="lab">{["Frozen capture","Total silence"].map((name,i)=>{
+        {page===1 && supervised && <Incidents items={incidents} open={open}/>}
+        {page===1 && !supervised && <div className="lab">{["Frozen capture","Total silence"].map((name,i)=>{
           const capture=incidents.find(c=>c.name===name && c.recovered)
           return <section key={name} className="panel info"><h2>{i?<Unplug/>:<SquareStack/>}{name}</h2>
             <p>{i?"Both source processes pause. See when the QNX timer locks each policy.":
@@ -286,8 +298,8 @@ function App() {
         {page===3 && <Diagnostics frame={frame}/>}
         {page===4 && <section className="panel info about"><h2><BookOpen/>SafeCell 0.4.0 · Native QNX simulation</h2>
           <p>What happens when a sensor process is alive, but its data is dead?</p>
-          <p>SafeCell is a workshop training demonstrator for the QNX Global Hackathon 2026. The two sources and operator are scripted. The supervisor, IPC and timer run inside QNX. Only policy B controls the simulated permit.</p>
-          <p>Replay never controls the QNX supervisor. The optional laptop camera is advisory. The separate side view uses synthetic inputs. SafeCell has no physical outputs. Never use this educational prototype to protect people or operate machinery.</p>
+          <p>SafeCell is a workshop training demonstrator for the QNX Global Hackathon 2026. The supervisor, IPC and timer run inside QNX. Only policy B controls the simulated permit.</p>
+          <p>Replay never controls the QNX supervisor. Only the supervised simulator profile lets a live camera withdraw permission. Never use this educational prototype to protect people or operate machinery.</p>
           <p>Camera replay uses the OpenCV Zoo palm detection example and MediaPipe palm and hand models under Apache 2.0. The first aid guide uses local topic retrieval and offline narration. It cannot diagnose injuries or dispatch an ambulance.</p>
           <a href="https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/palm_detection_mediapipe">OpenCV Zoo <ArrowUpRight/></a>
           <p>Copyright © 2026 SafeCell contributors · MIT License</p>
@@ -297,7 +309,7 @@ function App() {
         </section>}
       </>}
       </>}
-      <footer><span><MonitorCheck/>Read-only supervision</span><span>No physical outputs</span>
+      <footer><span><MonitorCheck/>{supervised?"Manual recovery":"Read-only supervision"}</span><span>No physical outputs</span>
         <span>{!frame?.connected && frame?.last_ms ? "Last update at "+clock(frame.last_ms)+" uptime" : "SafeCell · v0.4.0"}</span></footer>
     </main>
   </>

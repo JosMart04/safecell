@@ -122,3 +122,7 @@ replayed,108,START,RUNNING,OK,1,RUNNING,OK,1
 In [sc_core.c](../src/core/sc_core.c), `on_sample` rejects repeated sequence numbers. The shadow policy retains activity on receipt of a current-session frame. The authoritative policy requires an accepted sample. `sc_ref_age` returns the age of the relevant reference. `sc_step` evaluates expiry at the beginning of each step, even when the input is a fresh sample exactly at the deadline.
 
 These checks exercise SafeCell logic with injected time. Native kernel timer delivery, real sensor timing, controller output and physical stopping are outside this test. Public evidence contains only application outputs and build instructions.
+
+## Supervised simulator
+
+Follow [the supervised demonstration](supervised.md) to run a second, live-clock test. The [integration test](../tests/controller/supervised.py) uses local OpenCV Zoo pixels, verifies the QNX fusion response, and checks the recorded `ZONE_ENTRY` event against the capture ID. It reads the guest permit and simulator output independently. The crossing keeps A running while B locks. It also exercises a paused stream, missing visibility, disconnect, refusal of stale commands and explicit recovery.

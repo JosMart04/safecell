@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run only in the isolated guest. The browser never runs a command.
+# Run only in the isolated guest. Supervised mode has no scripted operator.
 set -e
 mode=$1
 ctl() { on -T sc_operator_t ./sc-ctl "$@"; }
@@ -61,8 +61,10 @@ if [ "$mode" = test ]; then
     echo "PASS N1 registration"
 fi
 limit=100
-if [ "$mode" = board ] || [ "$mode" = bench ]; then limit=300; fi
-on -T sc_supervisor_t -p 20 ./sc-supervisor -S "$limit" > supervisor.log 2>&1 &
+guard=
+if [ "$mode" = supervised ]; then guard=--supervised; fi
+if [ "$mode" = board ] || [ "$mode" = bench ] || [ "$mode" = supervised ]; then limit=300; fi
+on -T sc_supervisor_t -p 20 ./sc-supervisor -S "$limit" $guard > supervisor.log 2>&1 &
 supervisor=$!
 sleep 0.6
 grep 'sc_supervisor_t -> sc_supervisor_t__run' supervisor.log >&2 || { cat supervisor.log >&2; exit 1; }
@@ -72,6 +74,15 @@ on -T sc_heartbeat_t -p 15 ./sc-heartbeat > heartbeat.log 2>&1 &
 heartbeat=$!
 sleep 0.4
 check '"reason":"BOOT"' '"permit":0'
+
+if [ "$mode" = supervised ]; then
+    if ./sc-ctl status > /dev/null 2>&1; then exit 1; fi
+    if on -T sc_guard_t ./sc-ctl status > /dev/null 2>&1; then exit 1; fi
+    check '"vision":"WAITING"'
+    on -T sc_link_t -p 15 ./sc-link 1 </dev/null > link.log 2>&1 &
+    record --follow
+    exit
+fi
 
 if [ "$mode" = board ]; then
     if ./sc-ctl status > /dev/null 2>&1; then exit 1; fi

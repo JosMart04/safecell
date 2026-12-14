@@ -1,0 +1,14 @@
+# Only the simulator's dedicated fusion instance can report a vision observation.
+type sc_guard_t;
+allow user_root_t self:ability {
+    settypeid:sc_guard_t
+    gain_priv:safecell:observation:sc_supervisor_t__run
+};
+allow sc_guard_t self:ability {
+    prot_exec
+    map_fixed
+    channel_connect:sc_supervisor_t
+};
+allow sc_guard_t sc_supervisor_t__run:safecell {
+    observation
+};

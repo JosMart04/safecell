@@ -26,7 +26,9 @@ typedef enum {
     SC_R_ESTOP,
     SC_R_REVERSE,
     SC_R_SOURCE_LOST,
-    SC_R_SESSION
+    SC_R_SESSION,
+    SC_R_ZONE_ENTRY,
+    SC_R_VISION_LOST
 } sc_reason_t;
 
 typedef enum {
@@ -42,6 +44,8 @@ typedef enum {
     SC_EV_SESSION,
     SC_EV_BAD_FRAME,
     SC_EV_UI_DOWN,
+    SC_EV_ZONE_ENTRY,
+    SC_EV_VISION_LOST,
     SC_EV_COUNT
 } sc_event_type_t;
 

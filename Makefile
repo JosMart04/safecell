@@ -58,7 +58,7 @@ verify-replay:
 
 NATIVE := build/h2/bin
 NATIVE_FLAGS := -Vgcc_ntox86_64 -std=gnu11 -Wall -Wextra -Werror -O2 -Isrc/core -Isrc/qnx
-NATIVE_HEADERS := $(HEADERS) src/core/sc_pair.h src/qnx/sc_ipc.h src/qnx/sc_format.h
+NATIVE_HEADERS := $(HEADERS) src/core/sc_pair.h src/core/sc_fusion.h src/qnx/sc_ipc.h src/qnx/sc_format.h
 PROGRAMS := supervisor acq heartbeat ctl recorder statusfs probe
 vpath sc_%.c $(wildcard src/qnx/*/) tests/integration
 
@@ -67,7 +67,7 @@ native: $(addprefix $(NATIVE)/sc-,$(PROGRAMS)) $(NATIVE)/sc-fusion
 
 FUSION := src/qnx/fusion/sc_fusion_main.c src/core/sc_fusion.c
 
-$(NATIVE)/sc-fusion: $(FUSION) src/core/sc_fusion.h Makefile
+$(NATIVE)/sc-fusion: $(FUSION) $(NATIVE_HEADERS) Makefile
 	@mkdir -p $(@D)
 	$(QCC) $(NATIVE_FLAGS) $(FUSION) -lm -o $@
 
@@ -152,6 +152,13 @@ prepare-h4:
 	python3 tools/qnx/controller.py --prepare
 
 .PHONY: dashboard-h4
+.PHONY: dashboard-supervised verify-supervised
+dashboard-supervised: native web-build $(SIM) $(NATIVE)/sc-link
+	.venv/bin/python tools/qnx/controller.py --serve --supervised
+
+verify-supervised:
+	.venv/bin/python -m tests.controller.supervised
+
 dashboard-h4: native web-build $(SIM) $(NATIVE)/sc-link
 	.venv/bin/python tools/qnx/controller.py --serve
 

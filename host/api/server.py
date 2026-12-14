@@ -1,4 +1,4 @@
-"""Local, read-only instructor console for a single QNX simulation."""
+"""Local instructor console. Only the supervised simulator enables manual actions."""
 import asyncio
 from collections import deque
 import csv
@@ -25,8 +25,9 @@ TIMEOUT = 1.0
 
 
 class Monitor:
-    def __init__(self, board=None):
+    def __init__(self, board=None, supervised=False):
         self.board = board
+        self.profile = "SUPERVISED" if supervised else "REFERENCE"
         self.lock = Lock()
         self.run = token_hex(6)
         self.events = deque(maxlen=4096)
@@ -59,11 +60,16 @@ class Monitor:
                     "session": event["session"], "limit": event["limit"], "gaps": self.gaps,
                     "cause": event["event"], "recovered": False,
                     "name": ("Frozen capture" if repeated else "Total silence")
-                    if event["reason"] == "STALE" else event["reason"],
+                    if event["reason"] == "STALE" else
+                    {"ZONE_ENTRY": "Zone entry", "VISION_LOST": "Tracking lost"}.get(
+                        event["reason"], event["reason"]),
                     "rows": [r for r in self.events if ms - r["ms"] <= 10000],
                 })
             for incident in self.incidents:
-                if ms - incident["ms"] <= 5000 and event["id"] > incident["id"]:
+                # A manual restart may take longer than the five-second post-roll.
+                manual = (self.profile == "SUPERVISED" and not incident["recovered"]
+                          and event["event"] in ("RESET", "START"))
+                if (manual or ms - incident["ms"] <= 5000) and event["id"] > incident["id"]:
                     if len(incident["rows"]) < 6144:
                         incident["rows"].append(event)
                     else:
@@ -73,7 +79,7 @@ class Monitor:
 
     def summary(self, item):
         return {"run_id": self.run, "version": "0.4.0", "origin": "SIMULATED",
-                "profile": "REFERENCE", **{k: v for k, v in item.items() if k != "rows"}}
+                "profile": self.profile, **{k: v for k, v in item.items() if k != "rows"}}
 
     def snapshot(self):
         with self.lock:
@@ -91,6 +97,7 @@ class Monitor:
                     if len(recent) < 6 and row["event"] in ("START", "RESET", "SESSION", "RELEASE", "ESTOP"):
                         recent.append([row["ms"], row["event"], row["b"]])
             return {"run_id": self.run, "mode": "SIMULATION", "origin": "SIMULATED",
+                    "profile": self.profile,
                     "has_controller": self.board is not None,
                     "controller": self.board.snapshot() if self.board and online else None,
                     "connected": online, "age_ms": int(age * 1000) if age is not None else None,
@@ -107,7 +114,7 @@ class Monitor:
         raise HTTPException(404, "Capture unavailable or expired")
 
 
-def application(monitor, static=True, observer=None):
+def application(monitor, static=True, observer=None, guard=None):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
 
@@ -125,6 +132,11 @@ def application(monitor, static=True, observer=None):
 
     @app.get(API + "/scenarios")
     def scenarios():
+        if guard:
+            return [
+                {"name": "Zone entry", "detail": "A tracked hand enters the red zone."},
+                {"name": "Tracking lost", "detail": "The last usable vision observation expires."},
+            ]
         return SCENARIOS
 
     @app.get(API + "/incidents")
@@ -171,7 +183,7 @@ def application(monitor, static=True, observer=None):
 
     if observer:
         from host.api.workcell import attach
-        attach(app, observer)
+        attach(app, observer, guard, monitor)
     if static:
         app.mount("/", StaticFiles(directory="web/dist", html=True), name="dashboard")
     return app
@@ -185,10 +197,10 @@ def consume(stream, monitor):
         monitor.ingest({"error": "DISCONNECTED"})
 
 
-def serve(cmd, observer, board=None):
-    monitor = Monitor(board)
+def serve(cmd, observer, board=None, guard=None):
+    monitor = Monitor(board, guard is not None)
     port = int(os.getenv("SC_DASHBOARD_PORT", "8088"))
-    app = application(monitor, observer=observer)
+    app = application(monitor, observer=observer, guard=guard)
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True) as client:
         Thread(target=consume, args=(client.stdout, monitor), daemon=True).start()
         try:

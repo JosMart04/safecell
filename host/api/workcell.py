@@ -19,10 +19,12 @@ SMALL_FRAME_BYTES = WIDTH * HEIGHT + 8
 
 
 @asynccontextmanager
-async def guest(command):
+async def guest(command, guarded=False):
     process = await asyncio.create_subprocess_exec(
         *command, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, limit=4096)
     try:
+        if guarded and await asyncio.wait_for(process.stdout.readline(), 12) != b"READY\n":
+            raise ValueError("Guard unavailable")
         async def send(obs):
             process.stdin.write(obs.encode())
             await process.stdin.drain()
@@ -78,10 +80,10 @@ def infer(detector, tracker, frame, clip, timestamp):
     return hands, quality, image
 
 
-async def visual(socket, send, detector):
+async def visual(socket, send, detector, guarded=False):
     zone = zone_from(socket.query_params)
     mode = socket.query_params.get("source")
-    if mode not in ("clip", "camera"):
+    if mode not in ("clip", "camera") or (guarded and mode != "camera"):
         raise ValueError("Unsupported source")
     clip = mode == "clip"
     # A validated pixel rectangle is sufficient for an advisory. No physical scale is implied.
@@ -123,6 +125,8 @@ async def visual(socket, send, detector):
                               mode=1 if clip else 2, quality=quality, calibrated=calibrated,
                               zone=zone, photo=-1, mouse=0)
             result = await send(obs)
+            if guarded and result["state"] != "SUPERVISED":
+                raise ValueError("QNX supervision unavailable")
             result.update(image=image, skipped=capture-previous-1 if previous else 0)
             await socket.send_json(result)
             previous = capture
@@ -133,8 +137,10 @@ async def visual(socket, send, detector):
             frames.close()
 
 
-def attach(app, command):
+def attach(app, command, guard=None, monitor=None):
     detector = Detector()
+    if guard:
+        guard.attach(app, detector, monitor)
     from host.api.bench import attach_bench
     attach_bench(app, command, detector, guest)
     slots = asyncio.Semaphore(8)

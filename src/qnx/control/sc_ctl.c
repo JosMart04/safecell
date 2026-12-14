@@ -7,7 +7,8 @@ int main(int argc, char **argv)
     sc_event_type_t action = SC_EV_COUNT;
     if (argc < 2 || argc > 3) return 2;
     if (strcmp(argv[1], "status") && sc_event_from_name(argv[1], &action)) return 2;
-    if ((action == SC_EV_SESSION) != (argc == 3)) return 2;
+    bool guarded = argc == 3 && (action == SC_EV_RESET || action == SC_EV_START);
+    if (!guarded && (action == SC_EV_SESSION) != (argc == 3)) return 2;
     int coid = name_open(SC_NAME, 0);
     if (coid == -1) {
         perror("connect");
@@ -22,6 +23,11 @@ int main(int argc, char **argv)
         request_t m = request(COMMAND);
         m.session = st.session;
         m.cursor = st.generation;
+        if (guarded) {
+            char *end;
+            uint64_t expected = strtoull(argv[2], &end, 10);
+            if (*end || !expected || expected != st.generation || !st.vision) return 4;
+        }
         m.value = action;
         if (action == SC_EV_SESSION) {
             char *end;
