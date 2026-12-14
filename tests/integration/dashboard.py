@@ -18,6 +18,11 @@ def get(path):
         return response.read().decode()
 
 
+ORIGIN = os.getenv("SC_EXPECT_ORIGIN", "SIMULATION")
+# The simulator reports its internal state. A serial relay only sees samples on the wire, so
+# while a fault stops polling the board is UNKNOWN, never a frozen ACTIVE.
+EXPECTED = {"ACTIVE", "EXPIRED", "ARMED"} if ORIGIN == "SIMULATION" else {"ACTIVE", "ARMED", "UNKNOWN"}
+
 with connect("ws://" + host + "/api/v1/telemetry", origin=url, proxy=None) as client:
     start = time.monotonic()
     states = set()
@@ -25,23 +30,27 @@ with connect("ws://" + host + "/api/v1/telemetry", origin=url, proxy=None) as cl
         status = json.loads(client.recv(timeout=4))
         board = status.get("controller")
         if board:
-            assert board["origin"] == "SIMULATION" and board["relay"] == board["rotation"] == "UNKNOWN"
+            assert board["origin"] == ORIGIN and board["relay"] == board["rotation"] == "UNKNOWN"
             assert board["logical_output"] == int(board["state"] == "ACTIVE")
             if board["state"] == "ACTIVE":
                 assert board["ack"] > 0
             states.add(board["state"])
+        elif status.get("has_controller") and status["connected"]:
+            states.add("UNKNOWN")
         # The API is newest first. Keep the latest example of each fault
         # so the next lock cannot evict our selection during export.
         ready = {i["name"]: i for i in reversed(status["incidents"]) if i["recovered"]}
-        evidence = not status.get("has_controller") or {"ACTIVE", "EXPIRED", "ARMED"} <= states
+        evidence = not status.get("has_controller") or EXPECTED <= states
         if status["connected"] and evidence and {"Frozen capture", "Total silence"} <= ready.keys():
             break
     else:
         raise SystemExit("Timed out waiting for both QNX incident recoveries")
     assert json.loads(client.recv(timeout=4))["current"]["id"] > status["current"]["id"]
 print("PASS  WebSocket progress and both recovered scenarios")
-if states:
+if states and ORIGIN == "SIMULATION":
     print("PASS  Independent controller acknowledgment, expiry and re-arm")
+elif states:
+    print("PASS  Serial board acknowledgment and re-arm, reported unknown while unpolled")
 
 assert json.loads(get("status"))["connected"]
 assert len(json.loads(get("sources"))) == len(json.loads(get("scenarios"))) == 2

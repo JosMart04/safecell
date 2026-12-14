@@ -1,4 +1,7 @@
-"""Exercise a simulated ESP32 through the second QEMU UART in an enforcing image."""
+"""Exercise a simulated ESP32 through the second QEMU UART in an enforcing image.
+
+With --board, the dashboard relays the same UART to a USB serial device instead of the
+simulator. The fault suite never runs against a physical board."""
 import argparse
 import os
 import signal
@@ -23,7 +26,13 @@ def prepare():
     image(FOLDER, key_path(), RULES)
 
 
-def run(dashboard):
+def run(dashboard, device=None, manual=False):
+    sys.path.insert(0, str(Path.cwd()))
+    if device:
+        from host.board.serial_link import describe
+        problem = describe(device)
+        if problem:
+            raise SystemExit(problem)
     prepare()
     pub = FOLDER / "local/misc_files/ssh_host_ed25519_key.pub"
     hosts = FOLDER / "known_hosts"
@@ -34,7 +43,6 @@ def run(dashboard):
     opts = ssh_options(hosts, key)
     ssh = ["ssh", "-T", *opts, "-p", str(port), DEST]
     scp = ["scp", "-O", *opts, "-P", str(port)]
-    sys.path.insert(0, str(Path.cwd()))
     with tempfile.TemporaryDirectory(dir=ROOT) as temp:
         uart = Path(temp) / "uart"
         with snapshot(disk, port, native=True, uart=uart) as vm:
@@ -42,11 +50,16 @@ def run(dashboard):
             deploy(ssh, scp)
             if dashboard:
                 from firmware.simulator.bridge import bridge
+                from host.board.serial_link import serial_bridge
                 from host.api.server import serve
-                with bridge(uart) as board:
+                link = serial_bridge(uart, device) if device else bridge(uart)
+                if device:
+                    print("Relaying the guest UART to", device, "· no fault injection", flush=True)
+                with link as board:
                     PID.write_text(str(os.getpid()))
                     try:
-                        serve([*ssh, f"cd {REMOTE} && sh session.sh board"],
+                        scenario = "bench" if manual else "board"
+                        serve([*ssh, f"cd {REMOTE} && sh session.sh {scenario}"],
                               [*ssh, f"cd {REMOTE} && on -T sc_netcam_t -p 12 ./sc-fusion"],
                               board=board)
                     finally:
@@ -60,12 +73,17 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--prepare", action="store_true")
     parser.add_argument("--serve", action="store_true")
+    parser.add_argument("--board", help="USB serial device for the dashboard, e.g. /dev/ttyUSB0")
+    parser.add_argument("--manual", action="store_true",
+                        help="Arm nothing automatically. Use tools/esp32/operate.py for each action")
     args = parser.parse_args()
+    if (args.board or args.manual) and not args.serve:
+        parser.error("--board and --manual need --serve. Fault tests use the simulator")
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     if args.prepare:
         prepare()
     else:
         try:
-            run(args.serve)
+            run(args.serve, args.board, args.manual)
         except KeyboardInterrupt:
             print("Controller simulation stopped")

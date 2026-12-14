@@ -30,15 +30,36 @@ button.aid-button:hover,.real:hover {background:#633637;color:white}
 .device {display:block;width:100%;margin-top:10px;padding:8px;border-radius:5px;background:#12212d;color:white;border:1px solid var(--line)}
 .mini .hand-alert {font-size:11px}
 .board {margin-top:16px}
-.perspective,.held {display:flex;align-items:center;gap:8px;font-size:12px;margin:14px 0}
+.perspective,.held-row {display:flex;align-items:center;gap:8px;font-size:12px;margin:14px 0}
 .held {color:var(--amber)}
-.held input {min-width:0;flex:1;accent-color:var(--mint)}
+.held-row {margin-bottom:6px}
+.held-row label {display:flex;flex-direction:column;gap:6px;flex:1;min-width:0}
+.held input {min-width:0;width:100%;accent-color:var(--mint)}
+.held button {padding:5px 9px;font-size:11px}
+.timeline {display:flex;gap:1px;height:9px;margin:0 38px 14px}
+.timeline i {flex:1;min-width:1px;cursor:pointer;border-radius:1px;opacity:.75;background:var(--amber)}
+.timeline i.red {background:#ff6f64}
+.timeline i.mint {background:var(--mint)}
+.timeline i.at {opacity:1;outline:2px solid white;outline-offset:1px}
 .perspective button[aria-pressed=true] {background:#143b36;border-color:#297164;color:var(--mint)}
 .perspective .link {margin-left:auto}
 .table-model {position:relative;overflow:hidden;margin-top:12px;border-radius:9px}
 .table-model canvas {display:block;width:100%;aspect-ratio:1.55;touch-action:none;cursor:grab}
 .table-model canvas:active {cursor:grabbing}
-.table-model button {position:absolute;top:10px;right:10px;font-size:11px;padding:5px 8px}
+.table-model canvas:focus-visible {outline:2px solid var(--mint);outline-offset:-2px}
+/* On touch screens a vertical swipe scrolls the page. Horizontal drags still orbit. */
+@media(pointer:coarse){.table-model canvas{touch-action:pan-y}}
+.table-tools {position:absolute;top:10px;right:10px;display:flex;gap:4px}
+.table-tools button {font-size:11px;padding:5px 8px;min-width:28px}
+.table-hud {position:absolute;left:12px;bottom:10px;right:12px;display:flex;flex-wrap:wrap;gap:4px 10px;
+  font:600 11px monospace;pointer-events:none;text-shadow:0 1px 2px #000}
+.table-hud b {padding:1px 6px;border-radius:3px;background:#0009}
+.table-hud.red b {color:#ff8a80}
+.table-hud.mint b {color:var(--mint)}
+.table-hud.amber b {color:var(--amber)}
+.table-hud span {color:#c9d6de}
+.table-fallback {display:flex;flex-direction:column;gap:12px;align-items:center;text-align:center}
+@media(max-width:600px){.table-tools button[aria-label^="Orbit"]{display:none}}
 .table-model small {position:absolute;left:12px;top:15px;font:600 11px monospace;color:#8ae9ce;pointer-events:none}
 .bench-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}
 .bench-grid .sensor {min-width:0;padding:16px}
@@ -107,6 +128,9 @@ button.aid-button:hover,.real:hover {background:#633637;color:white}
   .view {max-height:45vh;margin-inline:auto}
   .work-grid .preview:not(.mini) .view {max-width:100%;width:min(100%,60vh)}
   .work-grid:not(.assistance):has(.preview.mini) {padding-bottom:min(55vh,470px)}
+  /* The small monitor scrolls away with the page unless it is showing an alert. */
+  .persistent {position:relative;top:auto}
+  .persistent:has(.preview.near,.preview.entered) {position:sticky;top:110px}
   .mini .view {height:auto;max-height:none;margin-inline:0}
   .mini .warning {display:none}
   .readouts b {font-size:13px}

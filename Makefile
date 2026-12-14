@@ -116,7 +116,7 @@ dashboard: native web-build
 	.venv/bin/python tools/qnx/native.py serve
 
 .PHONY: test-web verify-dashboard stop-dashboard
-test-web: web-build
+test-web: web-build build/host/sc-fusion
 	.venv/bin/python -m unittest discover -s tests/integration -p 'test_*.py'
 	web/node_modules/.bin/tsc web/src/assistance.ts --target es2022 --module commonjs --resolveJsonModule --esModuleInterop --skipLibCheck --outDir build/h3/search
 	node --test web/tests/guide.cjs
@@ -155,7 +155,7 @@ prepare-h4:
 dashboard-h4: native web-build $(SIM) $(NATIVE)/sc-link
 	.venv/bin/python tools/qnx/controller.py --serve
 
-test-h4-host: $(SIM) build/host/board-test
+test-h4-host: $(SIM) build/host/board-test test-serial
 	build/host/board-test
 
 test-h4: native test-h4-host $(NATIVE)/sc-link $(NATIVE)/sc-board-test
@@ -163,3 +163,46 @@ test-h4: native test-h4-host $(NATIVE)/sc-link $(NATIVE)/sc-board-test
 
 firmware:
 	idf.py -C firmware/esp32 -B "$(CURDIR)/build/esp32" -D SDKCONFIG="$(CURDIR)/build/esp32/sdkconfig" build
+
+# Physical ESP32 bench. Serial checks run without hardware against a pseudo-terminal.
+.PHONY: test-serial dashboard-esp32 esp32-preflight firmware-led
+build/host/libscwire.so: firmware/common/wire.c $(BOARD_H) Makefile
+	@mkdir -p $(@D)
+	$(HOST_CC) $(WARN) -fPIC -shared -Ifirmware/common $< -o $@
+
+test-serial: $(SIM) build/host/libscwire.so
+	python3 -m unittest -v tests.controller.test_serial
+
+esp32-preflight:
+	python3 tools/esp32/preflight.py --port "$(or $(SC_BOARD),/dev/ttyUSB0)" --save build/esp32/preflight.json
+
+dashboard-esp32: native web-build $(SIM) $(NATIVE)/sc-link
+	@test -n "$(SC_BOARD)" || { echo "Set SC_BOARD, for example SC_BOARD=/dev/ttyUSB0" >&2; exit 2; }
+	.venv/bin/python tools/qnx/controller.py --serve --board "$(SC_BOARD)" $(if $(SC_MANUAL),--manual)
+
+# LED-only profile. Both timings must come from the bench procedure in docs/esp32-bench.md.
+firmware-led:
+	@test "$(SC_REPLY_MS)" -gt 0 2>/dev/null && test "$(SC_LEASE_MS)" -gt "$(SC_REPLY_MS)" && \
+		test "$(SC_LEASE_MS)" -le 1000 || { echo "Set 0 < SC_REPLY_MS < SC_LEASE_MS <= 1000" >&2; exit 2; }
+	@mkdir -p build/esp32-led
+	@rm -f build/esp32-led/sdkconfig
+	printf 'CONFIG_SC_LED_BENCH=y\nCONFIG_SC_MAX_REPLY_MS=%s\nCONFIG_SC_LEASE_MS=%s\n' \
+		"$(SC_REPLY_MS)" "$(SC_LEASE_MS)" > build/esp32-led/led.defaults
+	idf.py $(LED_IDF) build
+
+LED_IDF = -C firmware/esp32 -B "$(CURDIR)/build/esp32-led" -D SDKCONFIG="$(CURDIR)/build/esp32-led/sdkconfig" \
+	-D SDKCONFIG_DEFAULTS="$(CURDIR)/firmware/esp32/sdkconfig.defaults;$(CURDIR)/build/esp32-led/led.defaults"
+STD_IDF = -C firmware/esp32 -B "$(CURDIR)/build/esp32" -D SDKCONFIG="$(CURDIR)/build/esp32/sdkconfig"
+
+# Writes the board's flash. A deliberate human step with the board on the bench, never in tests.
+.PHONY: flash-esp32
+flash-esp32:
+	@test -n "$(SC_BOARD)" || { echo "Set SC_BOARD, for example SC_BOARD=/dev/ttyUSB0" >&2; exit 2; }
+	@case "$(SC_PROFILE)" in led) test -s build/esp32-led/sdkconfig;; standard) test -s build/esp32/sdkconfig;; \
+		*) echo "Set SC_PROFILE=standard or SC_PROFILE=led after building it" >&2; exit 2;; esac
+	idf.py $(if $(filter led,$(SC_PROFILE)),$(LED_IDF),$(STD_IDF)) -p "$(SC_BOARD)" flash
+
+# Dry run of docs/esp32-bench.md through QNX with a pseudo-terminal board. Needs the H4 image, no hardware.
+.PHONY: rehearse-esp32
+rehearse-esp32: native web-build $(SIM) $(NATIVE)/sc-link
+	.venv/bin/python -m tests.controller.rehearsal

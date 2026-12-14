@@ -14,7 +14,7 @@ export type Detail = Incident & {rows: Row[]}
 export type Point = [number, number | null, number | null]
 export type Frame = {
   has_controller?:boolean
-  controller?: {state:string, logical_output:number, session:number, ack:number, boot:number, expiries:number}|null
+  controller?: {state:string, logical_output:number, session:number, ack:number, boot:number, expiries:number|null, origin?:string}|null
   run_id: string, connected: boolean, current: Row | null, last_ms: number | null,
   chart: Point[], incidents: Incident[], gaps: number
 }

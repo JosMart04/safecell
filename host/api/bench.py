@@ -45,13 +45,13 @@ def mouse_row(row):
     return row
 
 
-def attach_bench(app, command, detector, guest):
+def attach_bench(app, command, detector, guest, key_file=KEY):
     if os.environ.get("SC_BENCH") != "1":
         return
     key = secrets.token_hex(32)
-    KEY.parent.mkdir(exist_ok=True, parents=True)
-    KEY.unlink(missing_ok=True)
-    with KEY.open("x") as out:
+    key_file.parent.mkdir(exist_ok=True, parents=True)
+    key_file.unlink(missing_ok=True)
+    with key_file.open("x") as out:
         os.fchmod(out.fileno(), 0o600)
         out.write(key)
 

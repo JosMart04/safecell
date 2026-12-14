@@ -55,7 +55,7 @@ Early runs at 100 and 180 ms showed unexpected locks on this virtual UART worklo
 | F09–F10 | Synthetic 20/10/5 percent battery events and announced suspension. The test driver acts as operator. No Windows power state is changed. |
 | F11 | Pause the guest and confirm local expiry before resuming it |
 
-The same portable C tests run on the host and inside QNX. A successful full run writes local functional results under `build/h4/results.json`. Keep raw logs and timing measurements private. Physical R1–R7, optical polarity, actual watchdog resets and USB transport remain untested.
+The same portable C tests run on the host and inside QNX. A successful full run writes local functional results under `build/h4/results.json`. Keep raw logs and timing measurements private. Physical R1–R7, optical polarity, actual watchdog resets and USB transport remain untested on hardware.
 
 ## Compile only
 
@@ -70,4 +70,8 @@ export IDF_SKIP_CHECK_SUBMODULES=1 IDF_COMPONENT_MANAGER=0
 
 The MQTT checkout is required by CMake discovery. The application does not use MQTT. With the SDK Python environment and Xtensa tools on PATH, run `make firmware` in the SafeCell root. The application and private configuration are created in `build/esp32`. The minimal component build uses UART0, monotonic time and the [ESP-IDF task watchdog](https://docs.espressif.com/projects/esp-idf/en/release-v5.5/esp32/api-reference/system/wdts.html). It does not use Wi-Fi or Bluetooth. The real watchdog configuration differs from the simulated watchdog. A firmware stall can prevent updates until reset. An independent physical cutoff is outside this software.
 
-The optional LED-only compile profile requires separate bench validation, reviewed pins and measured timing parameters. Both timing defaults for that profile are zero, keeping grants disabled. No flash, USB access, physical test or relay control is part of these commands.
+The optional LED-only compile profile requires separate bench validation, reviewed pins and measured timing parameters. Both timing defaults for that profile are zero, keeping grants disabled. `make firmware-led SC_REPLY_MS=… SC_LEASE_MS=…` refuses to build without both values. No flash, USB access, physical test or relay control is part of these commands.
+
+## Physical LED bench
+
+The [ESP32 LED bench guide](esp32-bench.md) relays the same guest UART to a USB serial board without changing a byte. It covers wiring, the WSL USB attachment, a poll-only preflight, a manual operator mode and the R1–R7 matrix. `make test-serial` rehearses the relay, preflight and wire codec without hardware. It checks 3,000 encoded frames and 4,000 corrupted lines against the C codec and drives a pseudo-terminal board through grant, local expiry, stop and unplug. The fault suite above never runs against a physical board.

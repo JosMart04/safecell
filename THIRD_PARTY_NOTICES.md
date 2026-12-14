@@ -5,6 +5,7 @@ SafeCell contains the team's C, Python, shell and TypeScript sources, test data 
 | External requirement | Use | Terms |
 | --- | --- | --- |
 | [GCC](https://gcc.gnu.org/onlinedocs/gcc/Copying.html) | Host C compiler | GNU GPL with applicable runtime exceptions |
+| [usbipd-win](https://github.com/dorssel/usbipd-win) | Optional Windows tool that attaches the ESP32 USB serial adapter to WSL for the LED bench | GPL-3.0. Installed separately by the user and never distributed |
 | [ESP-IDF v5.5.2](https://github.com/espressif/esp-idf/blob/v5.5.2/LICENSE) | Optional ESP32 firmware build with minimal components and no wireless stack | Apache-2.0 framework with separate component notices in the SDK. No SDK or firmware binary is distributed |
 | [Espressif crosstool-NG](https://github.com/espressif/crosstool-NG), [CMake](https://cmake.org/licensing/) and [Ninja](https://github.com/ninja-build/ninja/blob/master/COPYING) | Xtensa cross-compilation and build tools | GCC and binutils GPL with applicable runtime exceptions, CMake BSD-3-Clause, Ninja Apache-2.0 |
 | [GNU Make](https://www.gnu.org/software/make/), [Bash](https://www.gnu.org/software/bash/), [GNU Coreutils](https://www.gnu.org/software/coreutils/) and standard Linux command-line utilities | Build and verification | Respective open-source licenses |

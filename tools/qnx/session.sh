@@ -22,6 +22,38 @@ deny() {
     grep 'Operation not permitted' deny.log
 }
 
+# Manual LED bench. One whitelisted operator action per call, issued from the host CLI.
+if [ "$mode" = op ]; then
+    need() { [ -f "$1.pid" ] || { echo "No $1 running"; exit 3; }; }
+    case "$2" in
+    link)
+        if [ -f link.pid ] && kill -0 "$(cat link.pid)" 2>/dev/null; then echo "Link already running"; exit 3; fi
+        on -T sc_link_t -p 15 ./sc-link "$3" </dev/null > link.log 2>&1 &
+        echo $! > link.pid
+        sleep 0.5
+        kill -0 "$(cat link.pid)" || { cat link.log; exit 3; }
+        echo "Link started for session $3";;
+    session) ctl SESSION "$3";;
+    reset) ctl RESET;;
+    start) ctl START;;
+    estop) ctl ESTOP;;
+    release) ctl RELEASE;;
+    status) readout;;
+    diag) echo "link.pid $(cat link.pid 2>/dev/null)"; tail -n 5 link.log 2>/dev/null
+        pidin -F '%a %N' | grep 'sc-' || true;;
+    freeze-link)
+        need link
+        kill -0 "$(cat link.pid)" 2>/dev/null || { echo "Link already exited. See diag"; exit 3; }
+        kill -USR1 "$(cat link.pid)"; echo "Link repeats its last IPC sample";;
+    stop-link) need link; kill -TERM "$(cat link.pid)" 2>/dev/null || true; rm -f link.pid
+        echo "Link stopped";;
+    stop-supervisor) need supervisor; kill -TERM "$(cat supervisor.pid)" 2>/dev/null || true
+        rm -f supervisor.pid; echo "Supervisor stopped";;
+    *) echo "Unknown action"; exit 2;;
+    esac
+    exit
+fi
+
 on -T sc_netcam_t ./sc-probe idle
 if [ "$mode" = test ]; then
     on -T sc_acq_t ./sc-probe name
@@ -29,7 +61,7 @@ if [ "$mode" = test ]; then
     echo "PASS N1 registration"
 fi
 limit=100
-if [ "$mode" = board ]; then limit=300; fi
+if [ "$mode" = board ] || [ "$mode" = bench ]; then limit=300; fi
 on -T sc_supervisor_t -p 20 ./sc-supervisor -S "$limit" > supervisor.log 2>&1 &
 supervisor=$!
 sleep 0.6
@@ -69,6 +101,15 @@ if [ "$mode" = board ]; then
             done
         done
     ) > demo.log 2>&1 &
+    record --follow
+    exit
+fi
+
+if [ "$mode" = bench ]; then
+    # Physical LED bench: nothing is armed automatically. See docs/esp32-bench.md.
+    if ./sc-ctl status > /dev/null 2>&1; then exit 1; fi
+    rm -f link.pid
+    echo "$supervisor" > supervisor.pid
     record --follow
     exit
 fi

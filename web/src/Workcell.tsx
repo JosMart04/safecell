@@ -46,7 +46,19 @@ export function tone(ctx:AudioContext, entry:boolean) {
   }
 }
 
+/** Hidden tabs release their observation streams and inference load. Live camera use is exempt. */
+export function useVisible() {
+  const [visible,setVisible]=useState(!document.hidden)
+  useEffect(()=>{
+    const update=()=>setVisible(!document.hidden)
+    document.addEventListener("visibilitychange",update)
+    return ()=>document.removeEventListener("visibilitychange",update)
+  },[])
+  return visible
+}
+
 export function Preview({expanded}:{expanded:boolean}) {
+  const visible=useVisible()
   const video=useRef<HTMLVideoElement>(null)
   const [source,change]=useState<"camera"|"clip">("clip")
   const [data,set]=useState<Result|null>(null)
@@ -123,7 +135,9 @@ export function Preview({expanded}:{expanded:boolean}) {
     player.srcObject=stream
     return ()=>{stream?.getTracks().forEach(track=>track.stop());player.srcObject=null}
   },[stream])
+  const active=visible || !!stream
   useEffect(()=>{
+    if(!active){set(null);return}
     let disposed=false, connection:WebSocket, retry:number, callback=0, watchdog:number
     const player=video.current!
     const canvas=document.createElement("canvas")
@@ -191,9 +205,10 @@ export function Preview({expanded}:{expanded:boolean}) {
       cancel()
       connection.close()
     }
-  },[stream,source,zone])
+  },[stream,source,zone,active])
 
-  const mini=!expanded || (compact && !tuning)
+  // Only a live camera keeps a compact monitor pinned while scrolling. The example clip scrolls away.
+  const mini=!expanded || (compact && !tuning && !!stream)
   const label=data?.vision || (stalled?"VISION STALE":"CONNECTING")
   return <aside className={"preview panel"+(mini?" mini":"")+(alert?(alert==="Zone entry"?" entered":" near"):"")}>
     <div className="heading"><h2><Video/>Camera</h2>
@@ -291,7 +306,9 @@ export function Workcell() {
   const row=held[cursor]??live
   const [scale,calibrate]=useState(250)
   const [config,tune]=useState(false)
+  const visible=useVisible()
   useEffect(()=>{
+    if(!visible){show(null);return}
     let closed=false, retry:number, expiry:number, ws:WebSocket
     function open(){
       ws=new WebSocket(address+"replay?scale="+scale)
@@ -307,7 +324,7 @@ export function Workcell() {
     }
     open()
     return ()=>{closed=true;clearTimeout(expiry);clearTimeout(retry);ws.close();history.current=[]}
-  },[scale])
+  },[scale,visible])
   const pos=row?.position_um
   return <div className="work-right">
     <section className="panel work">
@@ -328,12 +345,21 @@ export function Workcell() {
           else{hold(history.current.slice());seek(Math.max(0,history.current.length-1))}
         }}>{held.length?"Resume":"Pause view"}</button>
       </div>
-      {row?space?<Suspense fallback={<div className="empty">Preparing the 3D table…</div>}>
-        <Table row={row}/></Suspense>:<Schematic row={row}/>:<div className="empty">Waiting for QNX fusion…</div>}
-      {held.length>0 && <label className="held">Paused · Event {row?.step!=null?row.step+1:"—"}
-        <input aria-label="Recorded event" type="range" min={0} max={held.length-1} value={cursor}
-          onChange={e=>seek(Number(e.target.value))}/></label>}
-      {space && <p className="hint">Drag to orbit · Scroll to zoom. Synthetic depth and static guard. Decisions come from the QNX replay.</p>}
+      {space?<Suspense fallback={<div className="empty">Preparing the 3D table…</div>}>
+        <Table row={row} fallback={()=>setSpace(false)}/></Suspense>
+        :row?<Schematic row={row}/>:<div className="empty">Waiting for QNX fusion…</div>}
+      {held.length>0 && <div className="held">
+        <div className="held-row">
+          <button className="secondary" aria-label="Previous event" disabled={cursor===0} onClick={()=>seek(c=>Math.max(0,c-1))}>◀</button>
+          <label>Paused · Event {row?.step!=null?row.step+1:"—"}/{row?.length??"—"} · {row?.state} · {row?.vision}
+            <input aria-label="Recorded event" type="range" min={0} max={held.length-1} value={cursor}
+              onChange={e=>seek(Number(e.target.value))}/></label>
+          <button className="secondary" aria-label="Next event" disabled={cursor===held.length-1} onClick={()=>seek(c=>Math.min(held.length-1,c+1))}>▶</button>
+        </div>
+        <div className="timeline" aria-hidden="true">{held.map((r,i)=>
+          <i key={i} className={tint(r.state)+(i===cursor?" at":"")} onClick={()=>seek(i)}/>)}</div>
+      </div>}
+      {space && <p className="hint">Drag or use the arrow keys to orbit and zoom. Depth, hand lanes and the static guard are illustrative. Every state comes from the QNX replay.</p>}
       <div className="replay-bar"><i style={{width:row?((row.step+1)*100/row.length)+"%":"0%"}}/></div>
       <div className="readouts">{[
         ["Position",pos==null?"Unknown":(pos/1000).toFixed(1)+" mm"],

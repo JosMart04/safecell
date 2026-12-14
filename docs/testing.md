@@ -46,4 +46,14 @@ Run a six-column custom file with `build/host/sc-replay events.csv` or pipe it t
 
 `make demo-qnx` produces a fresh target result. `make verify-replay` rechecks the saved inputs, source and target binary digests, guest output, and the equality of both result files. It cannot establish that a new guest run took place. Use the full demo for independent reproduction.
 
+## Sensor bench and serial checks
+
+These run without QNX, a camera, a mouse or a board.
+
+| Command | What it checks |
+| --- | --- |
+| `make test-h3-host` | Adds a BENCH stream to the fusion suite. Relative counts give forward, paused and reverse motion, three negative steps flag sustained reversal, a repeated capture expires, and BENCH can never carry a replay action or an optical reference. Under `make test-h3` the same bytes are compared with the QNX build |
+| `make test-web` | [Bench input contract](../tests/integration/test_bench.py) with the host-built fusion core. Opt-in only, GET-only routes, a private key file, per-channel tokens, foreign origins, malformed mouse packets, one client per channel, expiry of a silent source after 500 ms, the STOP control and camera frame identity and size |
+| `make test-serial` | [Serial relay](../tests/controller/test_serial.py). The Python wire codec agrees with the C codec on 3,000 frames and 4,000 corrupted lines. A pseudo-terminal board passes a poll-only preflight, then the relay forwards a grant, the board expires alone, refuses a late grant, latches stop and reports an unplugged device |
+
 Individual results remain under the ignored `build/` directory. Never commit console output, raw traces, machine images or credentials.

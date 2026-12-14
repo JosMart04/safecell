@@ -8,7 +8,7 @@ SafeCell is a workshop training demonstrator for the QNX Global Hackathon 2026, 
 
 **H3 · Hand awareness and sensor fusion** runs two OpenCV hand models locally. A separate QNX process measures projected separation and reconstructs workpiece motion from simulated mouse and photoelectric inputs. The [workcell guide](docs/workcell.md) distinguishes the video feed, supervised side-view replay and the independent first aid training guide.
 
-**H4 · Independent controller** connects a QNX UART process to a separate ESP32 simulator. The [controller guide](docs/controller.md) covers the firmware build, failure cases and local dashboard. The portable C controller runs outside the VM and expires its own grants, even if the guest stops running.
+**H4 · Independent controller** connects a QNX UART process to a separate ESP32 simulator. The [controller guide](docs/controller.md) covers the firmware build, failure cases and local dashboard. The portable C controller runs outside the VM and expires its own grants, even if the guest stops running. The [ESP32 LED bench guide](docs/esp32-bench.md) relays the same UART to a USB board for a desk test with one indicator LED.
 
 **H2 · Native QNX simulation** runs a supervisor, acquisition process, heartbeat, operator and read-only observers on QNX OS 8.0 under QEMU. Stop both sources and a monotonic timer still withdraws permission. Inspect the incident in a local browser, replay the decisions and export the evidence. No physical hardware or cloud inference service is required.
 
@@ -71,7 +71,7 @@ make dashboard-h4
 
 Open [SafeCell on loopback](http://127.0.0.1:8098/) and select **Session**. The ESP32 simulator card separates the QNX permit, acknowledgment and logical output. Relay contact and rotation remain unknown. The optional [physical input bench](docs/usb-camera.md) supports a USB phone camera, a laptop feed and relative mouse counts.
 
-Choose **Workcell → 3D table** for an interactive view of the QNX exercise. Drag to orbit, scroll to zoom and pause to inspect buffered events. The display uses illustrative depth. It does not estimate physical depth or simulate mechanical stopping.
+Choose **Workcell → 3D table** for an interactive view of the QNX exercise. Drag or use the arrow keys to orbit and zoom. **Pause view** freezes the buffered events on a colored timeline of QNX states that you can step through. A frozen capture keeps its last landmarks in grey. The display uses illustrative depth. It does not estimate physical depth or simulate mechanical stopping. Hidden tabs release their example streams. A live camera keeps running.
 
 Run `make verify-workcell verify-dashboard` in a second terminal to check the streams, both recoveries and both export formats. Use Ctrl+C or `make stop-dashboard` to stop the simulation.
 

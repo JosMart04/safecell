@@ -70,10 +70,11 @@ def run(mode):
     if mode == "stop":
         pid = int(PID.read_text())
         proc = Path("/proc") / str(pid)
-        args = (proc / "cmdline").read_bytes().split(b"\0")
+        # Accept an unbuffered interpreter (-u). The script and mode must still match exactly.
+        args = [a for a in (proc / "cmdline").read_bytes().split(b"\0")[1:] if a != b"-u"]
         if ((proc / "cwd").resolve() != Path.cwd() or
-                args[1:3] not in ([b"tools/qnx/native.py", b"serve"],
-                                  [b"tools/qnx/controller.py", b"--serve"])):
+                args[:2] not in ([b"tools/qnx/native.py", b"serve"],
+                                 [b"tools/qnx/controller.py", b"--serve"])):
             raise GuestError("Cannot verify the SafeCell session. No process stopped")
         os.kill(pid, signal.SIGTERM)
         return

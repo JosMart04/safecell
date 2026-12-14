@@ -89,6 +89,26 @@ def verify(guest=None):
     assert uncertain["fault"] == "VISION_LOST" and contact["vision"] == "ZONE ENTRY"
     print("PASS  Replay, identity, timestamps, mode, geometry, framing and resynchronization")
 
+    # BENCH: relative mouse counts and camera geometry, advisory only, never a replay action.
+    touch = exercise(48).hands
+    bench = [Observation(9, i+1, i*50, i+1, i*50, touch if i == 2 else [], mode=3, counts=c, photo=-1)
+             for i, c in enumerate([0, 10, 20, 20, 15, 10, 5, 0, 8])]
+    bench += [Observation(9, 10, 500, 10, 500, [], mode=3, mouse=0, photo=-1),
+              Observation(9, 11, 900, 10, 500, touch, mode=3, mouse=0, photo=-1)]
+    out = process(b"".join(o.encode() for o in bench))
+    assert all(r["state"] == "ADVISORY" and r["first"] == "NONE" for r in out)
+    assert all(r["reference"] == "UNAVAILABLE" and r["position_um"] is None for r in out)
+    assert [r["motion"] for r in out] == ["PAUSED", "FORWARD", "FORWARD", "PAUSED", "REVERSE", "REVERSE",
+                                          "REVERSE", "REVERSE", "FORWARD", "UNAVAILABLE", "UNAVAILABLE"]
+    assert [r["reverse"] for r in out] == [False]*6 + [True, True] + [False]*3
+    assert out[2]["vision"] == "ZONE ENTRY" and out[-1]["vision"] == "VISION STALE"
+    refused = [replace(bench[0], session=10, action=1), replace(bench[0], session=11, photo=0),
+               replace(bench[0], session=12, photo=1), replace(bench[0], session=13, mode=2),
+               replace(bench[0], session=14, mode=1), replace(bench[0], session=15, mode=4)]
+    for item in refused:
+        assert "error" in process(item.encode())[0], item
+    print("PASS  BENCH relative motion, sustained reversal, stale capture and refused authority")
+
     detector = Detector()
     clip = []
     tracker = Tracker()
@@ -107,7 +127,7 @@ def verify(guest=None):
     assert any(r["vision"] == "NO HAND DETECTED" for r in outputs)
     print(f"PASS  OpenCV Zoo clip, {sum(bool(o.hands) for o in clip)}/70 frames with landmarks")
     if guest:
-        print("PASS  Host and QNX outputs are byte-identical for all four streams")
+        print("PASS  Host and QNX outputs are byte-identical for all eleven streams")
 
 
 if __name__ == "__main__":

@@ -49,15 +49,18 @@ function Decision({row:r}: {row: Row | null}) {
 
 function Controller({frame}:{frame:Frame|null}) {
   const b=frame?.controller
+  const serial=b?.origin==="SERIAL"
   return <section className="panel board">
-    <div className="heading"><h2><Cpu/>ESP32 simulator</h2>
+    <div className="heading"><h2><Cpu/>{serial?"ESP32 · USB serial":"ESP32 simulator"}</h2>
       <span className={"flag "+(b?.state==="ACTIVE"?"mint":b?.state==="EXPIRED"?"red":"amber")}>{b?.state??"UNKNOWN"}</span></div>
     <div className="board-stats">{[
       ["QNX permit",frame?.current?.permit],["Board ACK",b?.ack?"#"+b.ack:"—"],
       ["Logical output",b?b.logical_output?"ON":"OFF":null],["Expiries",b?.expiries],
       ["Relay contact",null],["Rotation",null]
     ].map(([name,value])=><div key={name}><small>{name}</small><b>{value??"Unknown"}</b></div>)}</div>
-    <p className="hint">Virtual UART · The simulator expires its own lease. The scripted operator opens a new session, resets and starts. No physical devices.</p>
+    <p className="hint">{serial
+      ?"Physical serial link · The board expires its own lease. Board ACK shows the last grant relayed. Relay contact and rotation are not instrumented."
+      :"Virtual UART · The simulator expires its own lease. The scripted operator opens a new session, resets and starts. No physical devices."}</p>
   </section>
 }
 

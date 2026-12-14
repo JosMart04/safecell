@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from "react"
+import {useEffect,useRef,useState,type KeyboardEvent} from "react"
 import * as T from "three"
 import {OrbitControls} from "three/examples/jsm/controls/OrbitControls.js"
 import type {Result} from "./Workcell"
@@ -128,10 +128,13 @@ function makeScene(canvas:HTMLCanvasElement){
       a:chain[i],b,shape:new T.Mesh(new T.CylinderGeometry(2.3,2.3,1,8),color)
     })))
     group.add(...joints,...bones.map(b=>b.shape))
-    return (points:Point[]|undefined,danger:boolean)=>{
+    return (points:Point[]|undefined,look:"ok"|"warn"|"stale")=>{
       group.visible=!!points
       if(!points)return
-      color.color.setHex(danger?0xffbf60:0x5cf1ce)
+      // A frozen capture keeps its last landmarks, greyed, so old data stays visible as old.
+      color.color.setHex(look==="stale"?0x6f808d:look==="warn"?0xffbf60:0x5cf1ce)
+      color.transparent=look==="stale"
+      color.opacity=look==="stale"?.55:1
       points.forEach(([x,y],i)=>joints[i].position.set(x-320,355-y,lane))
       for(const {a,b,shape} of bones){
         const start=joints[a].position,end=joints[b].position
@@ -148,8 +151,22 @@ function makeScene(canvas:HTMLCanvasElement){
     if(w&&h){engine.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();draw()}
   })
   size.observe(canvas)
+  // Keyboard and button equivalents of drag and wheel. Distance limits match the controls.
+  function orbit(angle:number){
+    const offset=camera.position.clone().sub(controls.target).applyAxisAngle(up,angle)
+    camera.position.copy(controls.target).add(offset)
+    controls.update();draw()
+  }
+  function zoom(factor:number){
+    const offset=camera.position.clone().sub(controls.target)
+    offset.setLength(T.MathUtils.clamp(offset.length()*factor,controls.minDistance,controls.maxDistance))
+    camera.position.copy(controls.target).add(offset)
+    controls.update();draw()
+  }
   return {
-    home,
+    home(){home();draw()},
+    orbit,
+    zoom,
     update(r:Result){
       const [x,y,w,h]=r.zone
       zone.position.set(x+w/2-320,355-y-h/2,0)
@@ -160,7 +177,8 @@ function makeScene(canvas:HTMLCanvasElement){
       gate.material=r.reference==="VALID"?accent:brass
       lamp.color.setHex(r.state==="RUNNING"?0x56f3ba:r.state==="READY"?0xffbc49:0xff6257)
       board.position.x=105+r.counts*.28-320
-      hands.forEach((show,i)=>show(r.vision==="VISION STALE"?undefined:r.hands[i]?.points,warning))
+      const look=r.vision==="VISION STALE"?"stale":warning?"warn":"ok"
+      hands.forEach((show,i)=>show(r.hands[i]?.points,look))
       draw()
     },
     dispose(){
@@ -174,23 +192,54 @@ function makeScene(canvas:HTMLCanvasElement){
         }
       })
       engine.dispose()
+      // Release the context now instead of waiting for garbage collection.
+      engine.forceContextLoss()
     }
   }
 }
 
-export default function Table({row}:{row:Result}){
+export default function Table({row,fallback}:{row:Result|null,fallback:()=>void}){
   const canvas=useRef<HTMLCanvasElement>(null)
   const model=useRef<ReturnType<typeof makeScene>|null>(null)
   const [failed,fail]=useState(false)
   useEffect(()=>{
-    try{model.current=makeScene(canvas.current!)}catch{fail(true)}
-    return ()=>{model.current?.dispose();model.current=null}
+    const surface=canvas.current!
+    const lost=(e:Event)=>{e.preventDefault();fail(true)}
+    surface.addEventListener("webglcontextlost",lost)
+    try{model.current=makeScene(surface)}catch{fail(true)}
+    return ()=>{
+      surface.removeEventListener("webglcontextlost",lost)
+      model.current?.dispose();model.current=null
+    }
   },[])
-  useEffect(()=>{model.current?.update(row)},[row])
-  if(failed)return <p>WebGL is unavailable. Use Side view to inspect the same QNX replay.</p>
+  useEffect(()=>{if(row)model.current?.update(row)},[row])
+  function key(e:KeyboardEvent){
+    const m=model.current, actions:Record<string,()=>void>={
+      ArrowLeft:()=>m?.orbit(-.16),ArrowRight:()=>m?.orbit(.16),
+      ArrowUp:()=>m?.zoom(.88),ArrowDown:()=>m?.zoom(1.14),"+":()=>m?.zoom(.88),"-":()=>m?.zoom(1.14),
+      Home:()=>m?.home(),"0":()=>m?.home()}
+    if(actions[e.key]){e.preventDefault();actions[e.key]()}
+  }
+  if(failed)return <div className="empty table-fallback">
+    <p>WebGL 2 is unavailable in this browser. The side view shows the same QNX replay.</p>
+    <button className="secondary" onClick={fallback}>Open side view</button>
+  </div>
+  const stale=row?.vision==="VISION STALE"
   return <div className="table-model">
-    <canvas aria-label="Virtual training table with projected hand, guide and sensor reference" ref={canvas}/>
-    <button className="secondary" onClick={()=>model.current?.home()}>Reset view</button>
+    <canvas ref={canvas} tabIndex={0} onKeyDown={key} role="img"
+      aria-label="Virtual training table. Arrow keys orbit and zoom, Home resets the view"/>
     <small>3D · QNX REPLAY</small>
+    <div className="table-tools">
+      <button className="secondary" aria-label="Orbit left" onClick={()=>model.current?.orbit(-.16)}>◀</button>
+      <button className="secondary" aria-label="Orbit right" onClick={()=>model.current?.orbit(.16)}>▶</button>
+      <button className="secondary" aria-label="Zoom in" onClick={()=>model.current?.zoom(.88)}>+</button>
+      <button className="secondary" aria-label="Zoom out" onClick={()=>model.current?.zoom(1.14)}>−</button>
+      <button className="secondary" onClick={()=>model.current?.home()}>Reset view</button>
+    </div>
+    {row?<div className={"table-hud "+(row.state==="LOCKED"?"red":row.state==="RUNNING"?"mint":"amber")}>
+      <b>{row.state}</b><span>{row.vision}</span>
+      {row.first!=="NONE" && <span>First cause {row.first}</span>}
+      {stale && <span>Frozen capture · last landmarks greyed</span>}
+    </div>:<div className="table-hud amber"><b>NO DATA</b><span>Waiting for QNX fusion…</span></div>}
   </div>
 }

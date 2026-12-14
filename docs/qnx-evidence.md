@@ -1,5 +1,12 @@
 # Evidence of QNX use
 
+## Serial relay and bench rehearsal · December 13, 2026
+
+The H4 guest ran with its second UART relayed to a pseudo-terminal instead of the simulator's private pipe. The device behind the pseudo-terminal ran the same C board core as the firmware. The [rehearsal](../tests/controller/rehearsal.py) drove the manual operator mode in the enforcing QNX 8.0.0 x86_64 guest through R1–R7 of the [LED bench guide](esp32-bench.md): steady grants, QNX and local stops, a paused guest, a frozen adapter, a board reboot, a stopped supervisor and an unplugged device. Each fault was checked in the QNX decision and in the board's own state, and the output stayed off until a new session, reset and start. It passed in three of four runs. In the first run the session 3 link had already exited when the frozen-adapter step began. That run predates the diagnostics now captured on failure, so the cause is not yet known. In the scripted demonstration mode the standard dashboard checks passed through the same relay.
+
+This rehearses the procedure and the relay. No ESP32, LED, USB adapter or other hardware was used. Physical R1–R7 remain open.
+
+
 ## H4 · Virtual UART and local lease · December 13, 2026
 
 The [controller exercise](controller.md) passed T1 through T11, local stop and F09 through F11 on QNX 8.0.0 x86_64 in simulation. The [guest adapter](../src/qnx/link/sc_link.c) ran under the restricted `sc_link_t` role. It exchanged challenge-bound samples through `/dev/ser2` and synchronous QNX IPC. The host simulator expired its output while the QEMU process was paused. An adapter exit triggered source loss through the supervisor's disconnect pulse. The test required an operator session change and separate reset and start actions.
@@ -8,11 +15,11 @@ The final simulation used the 300 ms guest setting described in the controller g
 
 The H4 loopback test observed real transitions between ARMED, ACTIVE and EXPIRED in the external simulation. Both scripted incidents recovered and exported. File-fed camera requests exercised the default rectangle, approach, entry, withdrawal and obstructed view without clicking **Apply zone**. The scripted test opens at most two simultaneous observation streams, matching the Workcell view. Starting several additional SSH streams together caused an observation timeout in a stress run. Physical camera performance and sound playback remain unverified.
 
-**Open regression.** During H4, reruns of the separate H2 suite with its original 100 ms timing profile locked unexpectedly, including a case where the heartbeat policy also expired during the duplicate test. H2's earlier evidence below records the original experiment. It is not a passing H2 rerun for this host session. No H1 expected output, H2 safety assertion or historical result was changed.
+**Open regression.** During H4, reruns of the separate H2 suite with its original 100 ms timing profile locked unexpectedly, including a case where the heartbeat policy also expired during the duplicate test. No H1 expected output, H2 safety assertion or historical result was changed. In a later session on the same host, the unchanged H2 suite passed six consecutive runs: three on an idle host and three with 12 of 16 host threads saturated by a synthetic load. The earlier locks were not reproduced. Running two TCG guests at once remains the only known trigger. Treat the item as open until a cause is found.
 
 ## H3 · Projected hand awareness and motion · December 13, 2026
 
-The [four-stream test](../tests/vision/run.py) executed the identical C fusion sources compiled with GCC and QNX SDP 8.0 `qcc`. The guest executable ran under `sc_netcam_t` in the enforcing QNX 8.0.0 x86_64 guest. The test compared raw output bytes and checked the expected results. The [setup guide](workcell.md) describes the hardware-free inputs.
+The [fusion stream test](../tests/vision/run.py) executed the identical C fusion sources compiled with GCC and QNX SDP 8.0 `qcc`. The guest executable ran under `sc_netcam_t` in the enforcing QNX 8.0.0 x86_64 guest. The test compared raw output bytes and checked the expected results. The [setup guide](workcell.md) describes the hardware-free inputs.
 
 | Input | Observed application result |
 | --- | --- |
@@ -20,7 +27,8 @@ The [four-stream test](../tests/vision/run.py) executed the identical C fusion s
 | Invalid and repeated envelopes between valid rows | Rejection and resynchronization verified |
 | Partial visibility | Uncertain observation locked the replay. A known intersection remained visible even with incomplete coverage |
 | 70 frames from OpenCV Zoo | Two host ONNX models produced landmarks on 51 frames including 39 with two hands. QNX returned advisory states only. The clip has no independent ground truth |
-| Host versus guest | Byte-identical replies on all four streams |
+| BENCH stream | Relative counts gave forward, paused and reverse motion, sustained reversal after three negative steps and a stale repeated capture. BENCH inputs carrying a replay action, an optical reference or an unknown mode were refused. Results stayed ADVISORY |
+| Host versus guest | Byte-identical replies on all eleven streams |
 
 The [loopback test](../tests/vision/dashboard.py) checked a full replay cycle with a changed scale, JPEG transport of the public example, the camera WebSocket fed from a local file, skipped frame counts, projected calibration and the availability of all twelve narration files. The H2 WebSocket and incident export checks also passed after integration.
 
