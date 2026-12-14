@@ -1,5 +1,15 @@
 # Evidence of QNX use
 
+## H4 · Virtual UART and local lease · December 13, 2026
+
+The [controller exercise](controller.md) passed T1 through T11, local stop and F09 through F11 on QNX 8.0.0 x86_64 in simulation. The [guest adapter](../src/qnx/link/sc_link.c) ran under the restricted `sc_link_t` role. It exchanged challenge-bound samples through `/dev/ser2` and synchronous QNX IPC. The host simulator expired its output while the QEMU process was paused. An adapter exit triggered source loss through the supervisor's disconnect pulse. The test required an operator session change and separate reset and start actions.
+
+The final simulation used the 300 ms guest setting described in the controller guide. T11 checked uninterrupted grants for one minute in this run. Earlier runs at lower thresholds tripped unexpectedly. The board core tests ran on the host and on QNX. An ESP32 target build is distinct from hardware execution. Physical tests R1 through R7 remain open.
+
+The H4 loopback test observed real transitions between ARMED, ACTIVE and EXPIRED in the external simulation. Both scripted incidents recovered and exported. File-fed camera requests exercised the default rectangle, approach, entry, withdrawal and obstructed view without clicking **Apply zone**. The scripted test opens at most two simultaneous observation streams, matching the Workcell view. Starting several additional SSH streams together caused an observation timeout in a stress run. Physical camera performance and sound playback remain unverified.
+
+**Open regression.** During H4, reruns of the separate H2 suite with its original 100 ms timing profile locked unexpectedly, including a case where the heartbeat policy also expired during the duplicate test. H2's earlier evidence below records the original experiment. It is not a passing H2 rerun for this host session. No H1 expected output, H2 safety assertion or historical result was changed.
+
 ## H3 · Projected hand awareness and motion · December 13, 2026
 
 The [four-stream test](../tests/vision/run.py) executed the identical C fusion sources compiled with GCC and QNX SDP 8.0 `qcc`. The guest executable ran under `sc_netcam_t` in the enforcing QNX 8.0.0 x86_64 guest. The test compared raw output bytes and checked the expected results. The [setup guide](workcell.md) describes the hardware-free inputs.

@@ -65,6 +65,30 @@ def camera_fixture():
     print("PASS  File-fed camera transport, zone calibration, skipped frames and no image echo")
 
 
+def camera_alerts():
+    # The real camera begins with no calibration parameter. Exercise an
+    # approach and a crossing by moving the fixture in the image plane.
+    frame = next(demo_frames())
+    seen = set()
+    with channel("vision?source=camera") as ws:
+        for i, offset in enumerate((0, -120, -95, -70, -45, -20, 0, 20), start=1):
+            shifted = cv2.warpAffine(frame, cv2.getRotationMatrix2D((320,240), 0, 1)
+                                     + [[0,0,offset], [0,0,0]], (640,480))
+            pixels = cv2.resize(shifted, (320,240), interpolation=cv2.INTER_AREA)
+            ws.send(struct.pack("<II", i, i*200)+cv2.cvtColor(pixels, cv2.COLOR_BGR2RGBA).tobytes())
+            row = json.loads(ws.recv(timeout=10))
+            assert row["origin"] == "CAMERA" and row["processor"] == "QNX"
+            assert row["state"] == "ADVISORY" and row["vision"] != "CALIBRATION REQUIRED"
+            if i == 1:
+                assert row["vision"] == "ZONE ENTRY", row["vision"]
+            seen.add(row["vision"])
+        assert {"ZONE ENTRY", "PROXIMITY WARNING", "HAND TRACKED"} <= seen, seen
+        ws.send(struct.pack("<II", 9, 1800) + bytes(320*240*4))
+        row = json.loads(ws.recv(timeout=10))
+        assert row["vision"] == "VISIBILITY UNCERTAIN" and not row["hands"]
+    print("PASS  Default camera zone, approach, entry, withdrawal and obscured view")
+
+
 def guide():
     for key in ("bleeding", "safety", "part", "breathing", "dispatch", "support"):
         for mode in ("drill", "help"):
@@ -75,7 +99,7 @@ def guide():
     print("PASS  12 offline audio files served without playback")
 
 
-with ThreadPoolExecutor(max_workers=4) as pool:
-    jobs = [pool.submit(fn) for fn in (replay, clip, camera_fixture, guide)]
+with ThreadPoolExecutor(max_workers=2) as pool:
+    jobs = [pool.submit(fn) for fn in (replay, clip, camera_fixture, camera_alerts, guide)]
     for job in jobs:
         job.result()

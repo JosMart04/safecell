@@ -47,14 +47,14 @@ def key_path():
     return Path(value).expanduser().resolve(strict=True)
 
 
-def image(folder, key):
+def image(folder, key, policy=POLICY):
     # Never rebuild in an existing directory. mkqnximage owns its entire working tree.
     if folder.exists():
         if not (folder / "output/ifs.bin").is_file():
             raise GuestError(f"Incomplete private image at {folder}. Move it aside first.")
         return
     folder.mkdir(mode=0o700)
-    mode = ["--secpol=open"] if folder == LEARN else ["--secpol=secure", f"--policy={POLICY}"]
+    mode = ["--secpol=open"] if folder == LEARN else ["--secpol=secure", f"--policy={policy}"]
     sp.run(["mkqnximage", "--type=qemu", "--arch=x86_64", f"--ssh-ident={key}.pub",
             *mode, "--build"], cwd=folder, check=True, timeout=240)
 
@@ -72,7 +72,8 @@ def run(mode):
         proc = Path("/proc") / str(pid)
         args = (proc / "cmdline").read_bytes().split(b"\0")
         if ((proc / "cwd").resolve() != Path.cwd() or
-                args[1:3] != [b"tools/qnx/native.py", b"serve"]):
+                args[1:3] not in ([b"tools/qnx/native.py", b"serve"],
+                                  [b"tools/qnx/controller.py", b"--serve"])):
             raise GuestError("Cannot verify the SafeCell session. No process stopped")
         os.kill(pid, signal.SIGTERM)
         return

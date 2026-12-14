@@ -15,6 +15,7 @@ from host.vision.observations import Observation, exercise, DEFAULT_ZONE, LENGTH
 
 WIDTH, HEIGHT = 640, 480
 FRAME_BYTES = WIDTH * HEIGHT * 4 + 8
+SMALL_FRAME_BYTES = WIDTH * HEIGHT + 8
 
 
 @asynccontextmanager
@@ -82,11 +83,13 @@ async def visual(socket, send, detector):
     if mode not in ("clip", "camera"):
         raise ValueError("Unsupported source")
     clip = mode == "clip"
-    calibrated = int(clip or socket.query_params.get("calibrated") == "1")
+    # A validated pixel rectangle is sufficient for an advisory. No physical scale is implied.
+    calibrated = int(clip or socket.query_params.get("calibrated", "1") == "1")
     frames = demo_frames() if clip else None
     tracker = Tracker()
     since = monotonic()
-    seq = previous = 0
+    seq = previous = last_observed = 0
+    last_capture = -1
     try:
         while True:
             seq += 1
@@ -100,17 +103,22 @@ async def visual(socket, send, detector):
                 timestamp = int((monotonic()-since)*1000)
             else:
                 data = await asyncio.wait_for(socket.receive_bytes(), timeout=8)
-                if len(data) != FRAME_BYTES:
+                if len(data) not in (FRAME_BYTES, SMALL_FRAME_BYTES):
                     raise ValueError("Invalid frame size")
                 capture, timestamp = struct.unpack_from("<II", data)
-                if capture <= previous:
-                    raise ValueError("Non-increasing capture ID")
-                pixels = np.frombuffer(data, np.uint8, offset=8).reshape(HEIGHT, WIDTH, 4)
+                if capture <= previous or timestamp <= last_capture:
+                    raise ValueError("Non-increasing capture ID or timestamp")
+                divisor = 2 if len(data) == SMALL_FRAME_BYTES else 1
+                pixels = np.frombuffer(data, np.uint8, offset=8).reshape(HEIGHT//divisor, WIDTH//divisor, 4)
                 frame = cv2.cvtColor(pixels, cv2.COLOR_RGBA2BGR)
+                if divisor == 2:
+                    frame = cv2.resize(frame, (WIDTH, HEIGHT))
             start = monotonic()
             hands, quality, image = await asyncio.to_thread(infer, detector, tracker, frame, clip, timestamp)
             elapsed = round((monotonic()-start)*1000)
-            obs = Observation(1, seq, timestamp+elapsed, capture, timestamp, hands,
+            last_observed = max(last_observed, timestamp+elapsed)
+            last_capture = timestamp
+            obs = Observation(1, seq, last_observed, capture, timestamp, hands,
                               mode=1 if clip else 2, quality=quality, calibrated=calibrated,
                               zone=zone, photo=-1, mouse=0)
             result = await send(obs)

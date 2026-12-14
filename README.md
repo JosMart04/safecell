@@ -8,6 +8,8 @@ SafeCell is a workshop training demonstrator for the QNX Global Hackathon 2026, 
 
 **H3 · Hand awareness and sensor fusion** runs two OpenCV hand models locally. A separate QNX process measures projected separation and reconstructs workpiece motion from simulated mouse and photoelectric inputs. The [workcell guide](docs/workcell.md) distinguishes the video feed, supervised side-view replay and the independent first aid training guide.
 
+**H4 · Independent controller** connects a QNX UART process to a separate ESP32 simulator. The [controller guide](docs/controller.md) covers the firmware build, failure cases and local dashboard. The portable C controller runs outside the VM and expires its own grants, even if the guest stops running.
+
 **H2 · Native QNX simulation** runs a supervisor, acquisition process, heartbeat, operator and read-only observers on QNX OS 8.0 under QEMU. Stop both sources and a monotonic timer still withdraws permission. Inspect the incident in a local browser, replay the decisions and export the evidence. No physical hardware or cloud inference service is required.
 
 **H1 · Deterministic replay** runs the same C99 decision engine with an injected clock on the host and in QNX. Its nine scenarios provide a repeatable baseline.
@@ -57,7 +59,17 @@ make dashboard
 
 Open [127.0.0.1:8088](http://127.0.0.1:8088/). Wait for **Frozen capture**, then choose **Fault lab → Frozen capture → Review capture**. The cursor starts at the lock. Step from **Last renewal** to **Lock**, **New sample**, **Reset** and **Restart**. Try **Total silence** to compare the decisions when both sources pause. The scripted operator sends separate commands in QNX. Browser playback never controls the supervisor.
 
-**Workcell** opens on a prerecorded OpenCV Zoo example. The independent side view shows a scripted approach, reversal, frozen capture, lost visibility and recovery. **Enable camera** is optional. It requests video only. Keep the camera off for a fully hardware-free run. **First aid → Start practice drill** is a local exercise with citations and optional spoken prompts. The app cannot dispatch help.
+**Workcell** opens on a prerecorded OpenCV Zoo example. The independent side view shows a scripted approach, reversal, frozen capture, lost visibility and recovery. **Enable camera** requests video only and enables projected alerts and local warning tones. **Zone** adjusts the active rectangle. Keep the camera off for a fully hardware-free run. **First aid → Start practice drill** is a local exercise with citations and optional spoken prompts. The app cannot dispatch help.
+
+To include the H4 controller, stop the previous dashboard and run the following after H2 setup and vision installation.
+
+```bash
+make test-h4
+export SC_DASHBOARD_PORT=8098
+make dashboard-h4
+```
+
+Open [SafeCell on loopback](http://127.0.0.1:8098/) and select **Session**. The ESP32 simulator card separates the QNX permit, acknowledgment and logical output. Relay contact and rotation remain unknown. [USB camera options](docs/usb-camera.md) are a feasibility review only.
 
 Run `make verify-workcell verify-dashboard` in a second terminal to check the streams, both recoveries and both export formats. Use Ctrl+C or `make stop-dashboard` to stop the simulation.
 

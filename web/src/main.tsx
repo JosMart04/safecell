@@ -46,7 +46,21 @@ function Decision({row:r}: {row: Row | null}) {
   </section>
 }
 
-function Sources({row:r}: {row: Row | null}) {
+function Controller({frame}:{frame:Frame|null}) {
+  const b=frame?.controller
+  return <section className="panel board">
+    <div className="heading"><h2><Cpu/>ESP32 simulator</h2>
+      <span className={"flag "+(b?.state==="ACTIVE"?"mint":b?.state==="EXPIRED"?"red":"amber")}>{b?.state??"UNKNOWN"}</span></div>
+    <div className="board-stats">{[
+      ["QNX permit",frame?.current?.permit],["Board ACK",b?.ack?"#"+b.ack:"—"],
+      ["Logical output",b?b.logical_output?"ON":"OFF":null],["Expiries",b?.expiries],
+      ["Relay contact",null],["Rotation",null]
+    ].map(([name,value])=><div key={name}><small>{name}</small><b>{value??"Unknown"}</b></div>)}</div>
+    <p className="hint">Virtual UART · The simulator expires its own lease. The scripted operator opens a new session, resets and starts. No physical devices.</p>
+  </section>
+}
+
+function Sources({row:r,linked}: {row: Row | null, linked:boolean}) {
   return <section className="panel sources">
     <div className="heading"><h2><Radio/>Source health</h2><span className="sub">Simulated</span></div>
     {(["sample","heartbeat"] as const).map((name,i)=>{
@@ -54,7 +68,7 @@ function Sources({row:r}: {row: Row | null}) {
       const state = age==null ? "Unknown" : age>=r!.limit ? "Stale" : "Fresh"
       return <div className="source" key={name}>
         <span className="source-icon">{i?<HeartPulse/>:<SquareStack/>}</span>
-        <div><strong>{i?"Heartbeat":"Acquisition"}</strong><small>{i?"sc-heartbeat":"sc-acq"}</small></div>
+        <div><strong>{i?"Heartbeat":"Acquisition"}</strong><small>{i?"sc-heartbeat":linked?"sc-link":"sc-acq"}</small></div>
         <b className={state==="Fresh"?"mint":state==="Stale"?"red":"muted"}>
           {state==="Fresh"?<CheckCircle2/>:<CircleAlert/>}{state}
         </b>
@@ -229,8 +243,9 @@ function App() {
           <RotateCcw/>Replay last recovery</button>}</div>
         {page===0 && <div className="grid">
           <Chart row={r} points={frame?.chart??[]}/><Decision row={r}/>
-          <Incidents items={incidents} open={open} all={()=>nav(2)}/><Sources row={r}/>
+          <Incidents items={incidents} open={open} all={()=>nav(2)}/><Sources row={r} linked={!!frame?.has_controller}/>
         </div>}
+        {(page===0 || page===1) && frame?.has_controller && <Controller frame={frame}/>}
         {page===1 && <div className="lab">{["Frozen capture","Total silence"].map((name,i)=>{
           const capture=incidents.find(c=>c.name===name && c.recovered)
           return <section key={name} className="panel info"><h2>{i?<Unplug/>:<SquareStack/>}{name}</h2>
@@ -242,7 +257,7 @@ function App() {
         })}</div>}
         {page===2 && <Incidents items={incidents} open={open}/>}
         {page===3 && <Diagnostics frame={frame}/>}
-        {page===4 && <section className="panel info about"><h2><BookOpen/>SafeCell 0.3.0 · Native QNX simulation</h2>
+        {page===4 && <section className="panel info about"><h2><BookOpen/>SafeCell 0.4.0 · Native QNX simulation</h2>
           <p>What happens when a sensor process is alive, but its data is dead?</p>
           <p>SafeCell is a workshop training demonstrator for the QNX Global Hackathon 2026. The two sources and operator are scripted. The supervisor, IPC and timer run inside QNX. Only policy B controls the simulated permit.</p>
           <p>Replay never controls the QNX supervisor. The optional laptop camera is advisory. The separate side view uses synthetic inputs. SafeCell has no physical outputs. Never use this educational prototype to protect people or operate machinery.</p>
@@ -256,7 +271,7 @@ function App() {
       </>}
       </>}
       <footer><span><MonitorCheck/>Read-only supervision</span><span>No physical outputs</span>
-        <span>{!frame?.connected && frame?.last_ms ? "Last update at "+clock(frame.last_ms)+" uptime" : "SafeCell · v0.3.0"}</span></footer>
+        <span>{!frame?.connected && frame?.last_ms ? "Last update at "+clock(frame.last_ms)+" uptime" : "SafeCell · v0.4.0"}</span></footer>
     </main>
   </>
 }

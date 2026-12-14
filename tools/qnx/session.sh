@@ -28,7 +28,9 @@ if [ "$mode" = test ]; then
     ./sc-probe name
     echo "PASS N1 registration"
 fi
-on -T sc_supervisor_t -p 20 ./sc-supervisor > supervisor.log 2>&1 &
+limit=100
+if [ "$mode" = board ]; then limit=300; fi
+on -T sc_supervisor_t -p 20 ./sc-supervisor -S "$limit" > supervisor.log 2>&1 &
 supervisor=$!
 sleep 0.6
 grep 'sc_supervisor_t -> sc_supervisor_t__run' supervisor.log >&2 || { cat supervisor.log >&2; exit 1; }
@@ -38,6 +40,38 @@ on -T sc_heartbeat_t -p 15 ./sc-heartbeat > heartbeat.log 2>&1 &
 heartbeat=$!
 sleep 0.4
 check '"reason":"BOOT"' '"permit":0'
+
+if [ "$mode" = board ]; then
+    if ./sc-ctl status > /dev/null 2>&1; then exit 1; fi
+    (
+        session=1
+        while :; do
+            for fault in repeat silence; do
+                if [ "$session" -gt 1 ]; then ctl SESSION "$session"; fi
+                on -T sc_link_t -p 15 ./sc-link "$session" </dev/null > link.log 2>&1 &
+                link=$!
+                sleep 0.7
+                ctl RESET
+                sleep 0.45
+                ctl START
+                sleep 4
+                if [ "$fault" = repeat ]; then
+                    kill -USR1 "$link" || true
+                else
+                    kill -STOP "$link" "$heartbeat" || true
+                fi
+                sleep 2
+                kill -TERM "$link" || true
+                if [ "$fault" = silence ]; then kill -CONT "$link" "$heartbeat" || true; fi
+                wait "$link" || true
+                sleep 0.3
+                session=$((session + 1))
+            done
+        done
+    ) > demo.log 2>&1 &
+    record --follow
+    exit
+fi
 
 if [ "$mode" = serve ]; then
     # Refuse a learning image even if the startup type looks correct.

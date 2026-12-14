@@ -1,0 +1,30 @@
+menu "SafeCell educational LED bench"
+    config SC_LED_BENCH
+        bool "Enable a separately validated LED-only fixture"
+        default n
+        help
+            Requires a reviewed active-high LED and two external switch inputs.
+            The standard build has no GPIO output and holds stop asserted.
+    if SC_LED_BENCH
+        config SC_LED_PIN
+            int "Indicator GPIO (25, 26 or 27)"
+            range 25 27
+            default 25
+        config SC_STOP_PIN
+            int "Normally closed stop input GPIO"
+            range 25 27
+            default 26
+        config SC_PHOTO_PIN
+            int "Active-low optical input GPIO"
+            range 25 27
+            default 27
+        config SC_MAX_REPLY_MS
+            int "Validated maximum response age in milliseconds (zero disables)"
+            range 0 1000
+            default 0
+        config SC_LEASE_MS
+            int "Validated LED lease in milliseconds (zero disables)"
+            range 0 1000
+            default 0
+    endif
+endmenu

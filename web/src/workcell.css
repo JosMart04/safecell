@@ -21,6 +21,18 @@ button.aid-button:hover,.real:hover {background:#633637;color:white}
 .reading>span {font-family:monospace;color:#c3d4e0}
 .preview-actions {padding-top:15px;border-top:1px solid var(--line)}
 .preview-actions button:first-child {flex:1}
+.preview.near {border-color:#f8c657;box-shadow:inset 0 0 0 2px #f8c657}
+.preview.entered {border-color:#ff887c;box-shadow:inset 0 0 0 3px #ff887c}
+.hand-alert:not(:empty) {background:#ffce76;color:#231d13;padding:5px 8px;margin-top:4px;font-weight:750;border-radius:4px}
+.entered .hand-alert {background:#ff887c}
+.preview .hint a {color:var(--mint,#82ead2)}
+.preview-actions {flex-wrap:wrap}
+.device {display:block;width:100%;margin-top:10px;padding:8px;border-radius:5px;background:#12212d;color:white;border:1px solid var(--line)}
+.mini .hand-alert {font-size:11px}
+.board {margin-top:16px}
+.board-stats {display:grid;grid-template-columns:repeat(auto-fit,minmax(116px,1fr));gap:14px;padding:16px 0;border-bottom:1px solid var(--line)}
+.board-stats small {display:block;margin-bottom:6px;color:var(--dim)}
+.board-stats b {font:600 16px monospace}
 .hint,.warning,.calibration p,.assessment p,.aid p {font-size:13px;line-height:1.55;color:var(--dim);margin-top:12px}
 .warning {color:var(--amber)}
 .side {width:100%;display:block;border-radius:8px 8px 0 0;margin-top:16px}

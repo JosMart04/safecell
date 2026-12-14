@@ -25,7 +25,8 @@ TIMEOUT = 1.0
 
 
 class Monitor:
-    def __init__(self):
+    def __init__(self, board=None):
+        self.board = board
         self.lock = Lock()
         self.run = token_hex(6)
         self.events = deque(maxlen=4096)
@@ -71,7 +72,7 @@ class Monitor:
                         incident["recovered"] = True
 
     def summary(self, item):
-        return {"run_id": self.run, "version": "0.3.0", "origin": "SIMULATED",
+        return {"run_id": self.run, "version": "0.4.0", "origin": "SIMULATED",
                 "profile": "REFERENCE", **{k: v for k, v in item.items() if k != "rows"}}
 
     def snapshot(self):
@@ -90,6 +91,8 @@ class Monitor:
                     if len(recent) < 6 and row["event"] in ("START", "RESET", "SESSION", "RELEASE", "ESTOP"):
                         recent.append([row["ms"], row["event"], row["b"]])
             return {"run_id": self.run, "mode": "SIMULATION", "origin": "SIMULATED",
+                    "has_controller": self.board is not None,
+                    "controller": self.board.snapshot() if self.board and online else None,
                     "connected": online, "age_ms": int(age * 1000) if age is not None else None,
                     "last_ms": self.events[-1]["ms"] if self.events else None,
                     "current": latest, "permit": latest["permit"] if online else "UNKNOWN",
@@ -182,8 +185,8 @@ def consume(stream, monitor):
         monitor.ingest({"error": "DISCONNECTED"})
 
 
-def serve(cmd, observer):
-    monitor = Monitor()
+def serve(cmd, observer, board=None):
+    monitor = Monitor(board)
     port = int(os.getenv("SC_DASHBOARD_PORT", "8088"))
     app = application(monitor, observer=observer)
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True) as client:
@@ -191,7 +194,8 @@ def serve(cmd, observer):
         try:
             print(f"SafeCell simulation  http://127.0.0.1:{port}/", flush=True)
             uvicorn.run(app, host="127.0.0.1", port=port, access_log=False, proxy_headers=False,
-                        lifespan="off", ws_max_size=1300000, ws_max_queue=1)
+                        lifespan="off", ws_max_size=1300000, ws_max_queue=1,
+                        ws_per_message_deflate=False)
         finally:
             client.terminate()
             try:

@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from "react"
-import {Camera, CameraOff, Focus, MoveHorizontal, ScanLine, SlidersHorizontal, Video} from "lucide-react"
+import {Camera, CameraOff, Focus, MoveHorizontal, ScanLine, SlidersHorizontal, Video, Volume2, VolumeX} from "lucide-react"
 
 type Joint = [number, number]
 type Hand = {points:Joint[], confidence?:number}
@@ -32,6 +32,19 @@ function Zone({box,entry}:{box:number[],entry:boolean}) {
   </g>
 }
 
+function tone(ctx:AudioContext, entry:boolean) {
+  const start=ctx.currentTime
+  for(const dt of entry?[0,.16]:[0]){
+    const beep=ctx.createOscillator(), level=ctx.createGain()
+    beep.frequency.value=entry?880:590
+    level.gain.setValueAtTime(.001,start+dt)
+    level.gain.exponentialRampToValueAtTime(.09,start+dt+.012)
+    level.gain.exponentialRampToValueAtTime(.001,start+dt+.135)
+    beep.connect(level).connect(ctx.destination)
+    beep.start(start+dt);beep.stop(start+dt+.14)
+  }
+}
+
 export function Preview({expanded}:{expanded:boolean}) {
   const video=useRef<HTMLVideoElement>(null)
   const [source,change]=useState<"camera"|"clip">("clip")
@@ -41,7 +54,38 @@ export function Preview({expanded}:{expanded:boolean}) {
   const [pending,busy]=useState(false)
   const [zone,move]=useState(baseZone)
   const [draft,adjust]=useState(baseZone)
-  const [calibrated,confirm]=useState(false)
+  const [devices,list]=useState<MediaDeviceInfo[]>([])
+  const [sound,enableSound]=useState(false)
+  const audio=useRef<AudioContext|null>(null)
+  const [latency,measure]=useState(0)
+  const [alert,announce]=useState("")
+  const lastTone=useRef({at:-Infinity,entry:false})
+  function soundOn(){
+    try {
+      const ctx=audio.current??=new AudioContext()
+      void ctx.resume().then(()=>enableSound(ctx.state==="running")).catch(()=>enableSound(false))
+    } catch {enableSound(false)}
+  }
+  useEffect(()=>()=>{void audio.current?.close()},[])
+  useEffect(()=>{
+    if(!stream){announce("");return}
+    const entry=data?.vision==="ZONE ENTRY"
+    if(!entry && data?.vision!=="PROXIMITY WARNING") {
+      const id=window.setTimeout(()=>announce(""),700)
+      return ()=>clearTimeout(id)
+    }
+    announce(entry?"Zone entry":"Hand approaching")
+  },[stream,data?.vision])
+  useEffect(()=>{
+    if(!stream || !sound || !data || audio.current?.state!=="running")return
+    const entry=data.vision==="ZONE ENTRY"
+    if(!entry && data.vision!=="PROXIMITY WARNING")return
+    const at=performance.now()
+    if(at-lastTone.current.at >= (entry?1200:2000) || (entry && !lastTone.current.entry)){
+      tone(audio.current,entry)
+      lastTone.current={at,entry}
+    }
+  },[stream,data,sound])
   const [tuning,edit]=useState(false)
   const [compact,shrink]=useState(false)
   const [stalled,stale]=useState(false)
@@ -50,22 +94,25 @@ export function Preview({expanded}:{expanded:boolean}) {
     window.addEventListener("scroll",scroll)
     return ()=>window.removeEventListener("scroll",scroll)
   },[])
-  async function toggle() {
+  async function toggle(device?:string) {
     note("")
-    if(source==="camera") {
+    if(source==="camera" && !device) {
       stream?.getTracks().forEach(t=>t.stop())
-      assign(null);change("clip");move(baseZone);confirm(false);edit(false)
+      assign(null);change("clip");move(baseZone);edit(false);enableSound(false)
       return
     }
     busy(true)
+    if(!device)soundOn()
     try {
       const next=await navigator.mediaDevices.getUserMedia({
-        video:{width:{ideal:640},height:{ideal:480},frameRate:{ideal:30},facingMode:"user"},audio:false})
+        video:{width:{ideal:640},height:{ideal:480},frameRate:{ideal:30},
+          ...(device?{deviceId:{exact:device}}:{facingMode:"user"})},audio:false})
       next.getVideoTracks()[0].onended=()=>{
         note("Camera disconnected. Showing the example clip.")
-        assign(null);change("clip");confirm(false);move(baseZone);edit(false)
+        assign(null);change("clip");move(baseZone);edit(false);enableSound(false)
       }
-      assign(next);change("camera");confirm(false);move(baseZone)
+      set(null);assign(next);change("camera");move(baseZone);edit(false);measure(0)
+      void navigator.mediaDevices.enumerateDevices().then(items=>list(items.filter(d=>d.kind==="videoinput"))).catch(()=>list([]))
     } catch {
       note("Camera unavailable. Check browser permissions or use Edge on localhost.")
     } finally {busy(false)}
@@ -79,40 +126,51 @@ export function Preview({expanded}:{expanded:boolean}) {
     let disposed=false, connection:WebSocket, retry:number, callback=0, watchdog:number
     const player=video.current!
     const canvas=document.createElement("canvas")
-    canvas.width=640;canvas.height=480
+    canvas.width=320;canvas.height=240
     const ctx=canvas.getContext("2d",{willReadFrequently:true})!
-    let sent=0, pendingId=0, lastSent=0
+    let sent=0, pendingId=0, lastTime=-1, origin=-1
+    const packet=new Uint8Array(320*240*4+8)
+    const header=new DataView(packet.buffer)
     function request() {
       if(!stream || disposed || connection.readyState!==1) return
-      callback=player.requestVideoFrameCallback((now,meta)=>{
+      const frame=(id:number,ms:number)=>{
         if(disposed || connection.readyState!==1) return
-        if(now-lastSent<85 || meta.presentedFrames<=pendingId) {request();return}
-        lastSent=now
+        if(player.readyState<2 || id<=pendingId || ms<=lastTime) {request();return}
+        lastTime=ms
         // Center-crop the same 4:3 window used by object-fit: cover.
         const w=player.videoWidth,h=player.videoHeight, scale=Math.min(w/640,h/480)
-        ctx.drawImage(player,(w-640*scale)/2,(h-480*scale)/2,640*scale,480*scale,0,0,640,480)
-        const packet=new Uint8Array(640*480*4+8)
-        const header=new DataView(packet.buffer)
-        pendingId=meta.presentedFrames
+        ctx.drawImage(player,(w-640*scale)/2,(h-480*scale)/2,640*scale,480*scale,0,0,320,240)
+        pendingId=id
         header.setUint32(0,pendingId,true)
-        header.setUint32(4,Math.round(meta.mediaTime*1000),true)
-        packet.set(ctx.getImageData(0,0,640,480).data,8)
+        if(origin<0)origin=ms
+        header.setUint32(4,ms-origin,true)
+        packet.set(ctx.getImageData(0,0,320,240).data,8)
         sent=performance.now()
         connection.send(packet)
-      })
+      }
+      if(typeof player.requestVideoFrameCallback==="function"){
+        callback=player.requestVideoFrameCallback((_,meta)=>frame(meta.presentedFrames,Math.round(meta.mediaTime*1000)))
+      }else{
+        callback=requestAnimationFrame(()=>frame(player.getVideoPlaybackQuality().totalVideoFrames,Math.round(player.currentTime*1000)))
+      }
+    }
+    function cancel(){
+      if(typeof player.cancelVideoFrameCallback==="function")player.cancelVideoFrameCallback(callback)
+      else cancelAnimationFrame(callback)
     }
     function timeout() {
       clearTimeout(watchdog)
-      watchdog=window.setTimeout(()=>{set(null);stale(true)},650)
+      watchdog=window.setTimeout(()=>{set(null);stale(true)},stream?350:650)
     }
     function connect() {
       set(null);stale(false)
-      const url=address+"vision?source="+source+"&zone="+zone.join(",")+"&calibrated="+Number(calibrated)
+      const url=address+"vision?source="+source+"&zone="+zone.join(",")
       connection=new WebSocket(url)
-      connection.onopen=()=>{timeout();request()}
+      connection.onopen=()=>{if(!disposed){timeout();request()}}
       connection.onmessage=e=>{
         if(disposed)return
         const row:Result=JSON.parse(e.data)
+        if(stream)measure(Math.round(performance.now()-sent))
         if(stream && (row.capture!==pendingId || performance.now()-sent>=350)){
           set(null);stale(true)
         } else {set(row);stale(false)}
@@ -121,7 +179,7 @@ export function Preview({expanded}:{expanded:boolean}) {
       connection.onclose=()=>{
         if(disposed)return
         set(null);stale(true)
-        if(callback)player.cancelVideoFrameCallback(callback)
+        cancel()
         retry=window.setTimeout(connect,2000)
       }
     }
@@ -129,48 +187,59 @@ export function Preview({expanded}:{expanded:boolean}) {
     return ()=>{
       disposed=true
       clearTimeout(watchdog);clearTimeout(retry)
-      if(callback)player.cancelVideoFrameCallback(callback)
+      cancel()
       connection.close()
     }
-  },[stream,source,zone,calibrated])
+  },[stream,source,zone])
 
   const mini=!expanded || (compact && !tuning)
   const label=data?.vision || (stalled?"VISION STALE":"CONNECTING")
-  return <aside className={"preview panel"+(mini?" mini":"")}>
+  return <aside className={"preview panel"+(mini?" mini":"")+(alert?(alert==="Zone entry"?" entered":" near"):"")}>
     <div className="heading"><h2><Video/>Camera</h2>
-      <span className={"origin "+(stream?"mint":"")}><i className="dot"/>{stream?"Laptop":"Example clip"}</span>
+      <span className={"origin "+(stream?"mint":"")}><i className="dot"/>{stream?"Local video":"Example clip"}</span>
     </div>
     <div className="view">
       <video hidden={!stream} autoPlay muted playsInline ref={video} aria-label="Laptop camera preview"/>
       {!stream && data?.image && <img src={"data:image/jpeg;base64,"+data.image} alt="OpenCV Zoo sample video"/>}
       {!stream && !data?.image && <span>{stalled?"No feed":"Connecting to QNX…"}</span>}
       <svg viewBox="0 0 640 480" aria-label="Projected camera zone and hand landmarks">
-        <Zone box={tuning&&!mini?draft:zone} entry={!tuning && label==="ZONE ENTRY"}/>
+        {stream && <rect x={zone[0]-55} y={zone[1]-55} width={zone[2]+110} height={zone[3]+110}
+          rx="55" stroke="#ffcd66" strokeWidth="2" strokeDasharray="6 6" fill="#ffbd60" fillOpacity={alert ? .12 : .035}/>}
+        <Zone box={zone} entry={label==="ZONE ENTRY"}/>
+        {tuning&&!mini && <rect x={draft[0]} y={draft[1]} width={draft[2]} height={draft[3]}
+          fill="none" stroke="white" strokeDasharray="4 3" strokeWidth="3"/>}
         <Traces hands={data?.hands||[]}/>
       </svg>
-      <small>{stream?"LAPTOP CAMERA":"PRERECORDED"} · {data?.hands.length??0} {data?.hands.length===1?"HAND":"HANDS"}
+      <small>{stream?"CAMERA":"PRERECORDED"} · {data?.hands.length??0} {data?.hands.length===1?"HAND":"HANDS"}
         {data?.quality==="UNCERTAIN"?" · UNCERTAIN":""}</small>
     </div>
-    <div className="reading"><strong className={tint(label)}>{tuning && !mini?"ZONE PREVIEW":label}</strong>
-      <span>{data?.distance!=null && (!tuning || mini)?data.distance+" px":"— px"}</span></div>
+    <div className="reading"><div><strong className={tint(label)}>{label}</strong>
+      <div role="alert" className="hand-alert">{alert && (alert+" · Move back")}</div></div>
+      <span>{data?.distance!=null?data.distance+" px":"— px"}</span></div>
     <div className="preview-actions">
-      <button className="secondary" disabled={pending} onClick={toggle}>
+      <button className="secondary" disabled={pending} onClick={()=>void toggle()}>
         {stream?<CameraOff/>:<Camera/>}{stream?"Stop camera":pending?"Requesting…":"Enable camera"}</button>
+      {stream && !mini && <button className="secondary" aria-pressed={sound}
+        onClick={()=>sound?enableSound(false):soundOn()}>{sound?<Volume2/>:<VolumeX/>}{sound?"Mute":"Sound"}</button>}
       {!mini && <button className="secondary" onClick={()=>{adjust(zone);edit(!tuning)}}><Focus/>{tuning?"Cancel":"Zone"}</button>}
     </div>
     {message && <p className="warning">{message}</p>}
+    {stream && !mini && devices.length>1 && <select className="device" aria-label="Camera source"
+      value={stream.getVideoTracks()[0].getSettings().deviceId} disabled={pending}
+      onChange={e=>void toggle(e.target.value)}>{devices.map((d,i)=><option value={d.deviceId} key={d.deviceId}>{d.label||"Camera "+(i+1)}</option>)}</select>}
     {!mini && tuning && <div className="calibration">
-      <p>Place the training zone in the camera plane. Distances are projected pixels.</p>
+      <p>White shows the draft. The red zone stays active until you apply changes.</p>
       {["Left","Top","Width","Height"].map((label,i)=><label key={label}>{label}
         <input type="range" min={i>1?20:0} max={[640-draft[2],480-draft[3],640-draft[0],480-draft[1]][i]}
           value={draft[i]} onChange={e=>{const next=draft.slice();next[i]=Number(e.target.value);adjust(next)}}/>
         {draft[i]}</label>)}
-      <button className="secondary" onClick={()=>{move(draft);confirm(true);edit(false)}}>Apply zone</button>
+      <button className="secondary" onClick={()=>{move(draft);edit(false)}}>Apply zone</button>
       <button className="link" onClick={()=>adjust(baseZone)}>Restore</button>
     </div>}
     {!mini && <p className="hint">{stream?
-      "Local preview and inference only. No audio or recordings. "+(calibrated?"Camera alerts are advisory.":"Set the projected zone to enable alerts."):
-      "OpenCV Zoo sample with built-in annotations. Mint landmarks are computed locally. Camera access is off."}</p>}
+      <>{zone===baseZone?"Default":"Custom"} zone · 55 px warning band · {latency && data?latency+" ms round trip":"Waiting for results"}<br/>
+      Advisory only. No detection does not mean clear. No recording.</>:
+      <><a href="https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/palm_detection_mediapipe" target="_blank" rel="noreferrer">OpenCV Zoo · Apache 2.0</a> · Prerecorded annotations. Mint landmarks are local. Camera and sounds are off.</>}</p>}
   </aside>
 }
 

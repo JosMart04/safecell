@@ -126,3 +126,40 @@ verify-dashboard:
 
 stop-dashboard:
 	python3 tools/qnx/native.py stop
+
+BOARD := firmware/common/board.c firmware/common/wire.c
+BOARD_H := firmware/common/board.h
+SIM := build/h4/sc-simulator
+
+.PHONY: prepare-h4 test-h4-host test-h4 firmware
+$(NATIVE)/sc-link: src/qnx/link/sc_link.c firmware/common/wire.c $(BOARD_H) $(NATIVE_HEADERS) Makefile
+	@mkdir -p $(@D)
+	$(QCC) $(NATIVE_FLAGS) -Ifirmware/common $< firmware/common/wire.c -o $@
+
+$(SIM): firmware/simulator/simulator.c $(BOARD) $(BOARD_H) Makefile
+	@mkdir -p $(@D)
+	$(HOST_CC) $(WARN) -D_POSIX_C_SOURCE=200809L -Ifirmware/common $< $(BOARD) -o $@
+
+build/host/board-test: tests/controller/board_test.c $(BOARD) $(BOARD_H) Makefile
+	@mkdir -p $(@D)
+	$(HOST_CC) $(WARN) -Ifirmware/common $< $(BOARD) -o $@
+
+$(NATIVE)/sc-board-test: tests/controller/board_test.c $(BOARD) $(BOARD_H) Makefile
+	@mkdir -p $(@D)
+	$(QCC) $(NATIVE_FLAGS) -Ifirmware/common $< $(BOARD) -o $@
+
+prepare-h4:
+	python3 tools/qnx/controller.py --prepare
+
+.PHONY: dashboard-h4
+dashboard-h4: native web-build $(SIM) $(NATIVE)/sc-link
+	.venv/bin/python tools/qnx/controller.py --serve
+
+test-h4-host: $(SIM) build/host/board-test
+	build/host/board-test
+
+test-h4: native test-h4-host $(NATIVE)/sc-link $(NATIVE)/sc-board-test
+	python3 -u tools/qnx/controller.py
+
+firmware:
+	idf.py -C firmware/esp32 -B "$(CURDIR)/build/esp32" -D SDKCONFIG="$(CURDIR)/build/esp32/sdkconfig" build
