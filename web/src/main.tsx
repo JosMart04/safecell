@@ -8,6 +8,7 @@ import {
 } from "lucide-react"
 import {Chart} from "./Chart"
 import {Preview, Workcell} from "./Workcell"
+import {Bench} from "./Bench"
 import {Assistance} from "./Assistance"
 import {clock, count, useTelemetry, type Detail, type Frame, type Incident, type Point, type Row} from "./data"
 import "./style.css"
@@ -197,6 +198,9 @@ function Diagnostics({frame}: {frame:Frame|null}) {
 function App() {
   const frame=useTelemetry()
   const [page,setPage]=useState(5)
+  const [bench,setBench]=useState(location.hash==="#bench")
+  const [available,enableBench]=useState(false)
+  useEffect(()=>{void fetch("/api/v1/bench/status").then(r=>enableBench(r.ok)).catch(()=>enableBench(false))},[])
   const [item,setItem]=useState<Detail|null>(null)
   const [error,setError]=useState("")
   const r=frame?.current??null
@@ -223,14 +227,17 @@ function App() {
       <button className="aid-button" onClick={()=>nav(6)}><HeartPulse/>First aid</button>
     </div></header>
     <main className="wrap">
-      {page===5 && <div className="title"><div><h1>Workcell <span className="tag"><FlaskConical/>Simulation</span></h1>
-        <div className="meta">QNX OS 8.0 <i/> Side view <i/> No physical outputs</div></div>
-        <button className="secondary" onClick={()=>nav(0)}>Session monitor <ArrowRight/></button></div>}
-      <div className={page===5?"work-grid":page===6?"work-grid assistance":"persistent"}>
+      {page===5 && <div className="title"><div><h1>Workcell <span className="tag"><FlaskConical/>{bench&&available?"Bench":"Simulation"}</span></h1>
+        <div className="meta">QNX OS 8.0 <i/> {bench&&available?"Advisory":"Replay"} <i/> No physical outputs</div></div>
+        {available?<button className="secondary" onClick={()=>{
+          history.replaceState(null,"",bench?"/":"/#bench");setBench(!bench)
+        }}>{bench?"Simulation":"Sensor bench"} <ArrowRight/></button>:
+        <button className="secondary" onClick={()=>nav(0)}>Session monitor <ArrowRight/></button>}</div>}
+      {bench && available && page===5?<Bench/>:<div className={page===5?"work-grid":page===6?"work-grid assistance":"persistent"}>
         <Preview expanded={page===5}/>
         {page===5 && <Workcell/>}
         {page===6 && <Assistance/>}
-      </div>
+      </div>}
       {page<5 && <>
       {error && <p role="alert" className="red">{error}</p>}
       {item ? <Replay item={item} back={()=>nav(0)}/> : <>

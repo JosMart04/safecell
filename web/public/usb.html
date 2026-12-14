@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>SafeCell · USB camera</title>
+<style>
+body{background:#091016;color:#eef4f8;margin:auto;max-width:720px;font:16px system-ui;padding:18px}
+header,footer{display:flex;justify-content:space-between;align-items:center;gap:10px}
+header{color:#68e3be;font-weight:700}video{margin:16px 0;width:100%;aspect-ratio:4/3;max-height:60vh;object-fit:cover;background:#131d27;border-radius:10px}
+small,p{color:#a8baca}button{padding:15px 21px;border:0;border-radius:8px;font-weight:bold;background:#65dfbc;color:#102322}#stop{background:#ffaaa0}
+</style>
+<header>SafeCell <small>USB · CAMERA ONLY</small></header>
+<video muted autoplay playsinline></video>
+<footer><strong id="status">Connecting…</strong><button id="start" hidden>Start camera</button><button id="stop">Stop</button></footer>
+<p>Rear camera to your laptop over USB. No microphone, recording or cloud. Keep the page visible. Disconnecting stops the feed.</p>
+<script src="/usb.js"></script>
+</html>

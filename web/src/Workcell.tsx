@@ -1,9 +1,10 @@
-import {useEffect, useRef, useState} from "react"
+import {lazy, Suspense, useEffect, useRef, useState} from "react"
+const Table=lazy(()=>import("./Table"))
 import {Camera, CameraOff, Focus, MoveHorizontal, ScanLine, SlidersHorizontal, Video, Volume2, VolumeX} from "lucide-react"
 
 type Joint = [number, number]
 type Hand = {points:Joint[], confidence?:number}
-type Result = {
+export type Result = {
   seq:number, session:number, step:number, length:number, origin:string, state:string, first:string,
   fault:string, action:string, image?:string, capture:number, hands:Hand[], zone:number[], vision:string,
   distance:number|null, reference:string, counts:number, position_um:number|null, motion:string,
@@ -15,7 +16,7 @@ const address="ws://"+location.host+"/api/v1/workcell/"
 const tint=(value?:string)=> value==="ZONE ENTRY" || value==="LOCKED" ? "red":
   value==="HAND TRACKED" || value==="RUNNING" ? "mint":"amber"
 
-function Traces({hands}:{hands:Hand[]}) {
+export function Traces({hands}:{hands:Hand[]}) {
   return <>{hands.map((hand,index)=><g key={index} fill="none" stroke={index?"#a4c3ff":"#61f4cb"}>
     {edges.map(ids=><polyline key={ids.join()} strokeWidth="3.5" strokeLinejoin="round"
       points={ids.map(id=>hand.points[id].join(",")).join(" ")}/>)}
@@ -23,7 +24,7 @@ function Traces({hands}:{hands:Hand[]}) {
   </g>)}</>
 }
 
-function Zone({box,entry}:{box:number[],entry:boolean}) {
+export function Zone({box,entry}:{box:number[],entry:boolean}) {
   const [x,y,w,h]=box
   return <g stroke="#ff887c">
     <rect x={x} y={y} width={w} height={h} rx="2" strokeDasharray="8 4" strokeWidth="2"
@@ -32,7 +33,7 @@ function Zone({box,entry}:{box:number[],entry:boolean}) {
   </g>
 }
 
-function tone(ctx:AudioContext, entry:boolean) {
+export function tone(ctx:AudioContext, entry:boolean) {
   const start=ctx.currentTime
   for(const dt of entry?[0,.16]:[0]){
     const beep=ctx.createOscillator(), level=ctx.createGain()
@@ -282,7 +283,12 @@ function Schematic({row}:{row:Result}) {
 }
 
 export function Workcell() {
-  const [row,show]=useState<Result|null>(null)
+  const [live,show]=useState<Result|null>(null)
+  const [space,setSpace]=useState(false)
+  const history=useRef<Result[]>([])
+  const [held,hold]=useState<Result[]>([])
+  const [cursor,seek]=useState(0)
+  const row=held[cursor]??live
   const [scale,calibrate]=useState(250)
   const [config,tune]=useState(false)
   useEffect(()=>{
@@ -291,13 +297,16 @@ export function Workcell() {
       ws=new WebSocket(address+"replay?scale="+scale)
       ws.onmessage=e=>{
         if(closed)return
-        show(JSON.parse(e.data));clearTimeout(expiry)
+        const next=JSON.parse(e.data)
+        history.current.push(next)
+        if(history.current.length>next.length)history.current.shift()
+        show(next);clearTimeout(expiry)
         expiry=window.setTimeout(()=>show(null),850)
       }
       ws.onclose=()=>{if(!closed){show(null);retry=window.setTimeout(open,1800)}}
     }
     open()
-    return ()=>{closed=true;clearTimeout(expiry);clearTimeout(retry);ws.close()}
+    return ()=>{closed=true;clearTimeout(expiry);clearTimeout(retry);ws.close();history.current=[]}
   },[scale])
   const pos=row?.position_um
   return <div className="work-right">
@@ -305,13 +314,26 @@ export function Workcell() {
       <div className="heading"><h2><MoveHorizontal/>Sensor fusion</h2>
         <button aria-label="Replay calibration" className="link" onClick={()=>tune(!config)}><SlidersHorizontal/>Calibrate</button></div>
       {config && <form className="calibration" onSubmit={e=>{
-        e.preventDefault();calibrate(Number(new FormData(e.currentTarget).get("scale")));tune(false)
+        e.preventDefault();hold([]);seek(0);calibrate(Number(new FormData(e.currentTarget).get("scale")));tune(false)
       }}>
         <label>µm per count <input name="scale" type="number" required min="1" max="1000" defaultValue={scale}/></label>
         <p>Divide known travel in millimeters by mouse counts and multiply by 1,000. Changing scale restarts replay.</p>
         <button className="secondary">Apply scale</button>
       </form>}
-      {row?<Schematic row={row}/>:<div className="empty">Waiting for QNX fusion…</div>}
+      <div className="perspective">
+        <button className="secondary" aria-pressed={!space} onClick={()=>setSpace(false)}>Side view</button>
+        <button className="secondary" aria-pressed={space} onClick={()=>setSpace(true)}>3D table</button>
+        <button className="link" disabled={!row} onClick={()=>{
+          if(held.length){hold([]);seek(0)}
+          else{hold(history.current.slice());seek(Math.max(0,history.current.length-1))}
+        }}>{held.length?"Resume":"Pause view"}</button>
+      </div>
+      {row?space?<Suspense fallback={<div className="empty">Preparing the 3D table…</div>}>
+        <Table row={row}/></Suspense>:<Schematic row={row}/>:<div className="empty">Waiting for QNX fusion…</div>}
+      {held.length>0 && <label className="held">Paused · Event {row?.step!=null?row.step+1:"—"}
+        <input aria-label="Recorded event" type="range" min={0} max={held.length-1} value={cursor}
+          onChange={e=>seek(Number(e.target.value))}/></label>}
+      {space && <p className="hint">Drag to orbit · Scroll to zoom. Synthetic depth and static guard. Decisions come from the QNX replay.</p>}
       <div className="replay-bar"><i style={{width:row?((row.step+1)*100/row.length)+"%":"0%"}}/></div>
       <div className="readouts">{[
         ["Position",pos==null?"Unknown":(pos/1000).toFixed(1)+" mm"],

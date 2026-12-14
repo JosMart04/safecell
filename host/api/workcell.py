@@ -26,14 +26,15 @@ async def guest(command):
         async def send(obs):
             process.stdin.write(obs.encode())
             await process.stdin.drain()
-            result = json.loads(await asyncio.wait_for(process.stdout.readline(), 2))
+            # Opening the pinned SSH channel can take longer than a steady-state reply.
+            result = json.loads(await asyncio.wait_for(process.stdout.readline(), 12 if obs.seq == 1 else 2))
             if (result.get("session"), result.get("seq"), result.get("capture")) != (
                     obs.session, obs.seq, obs.capture):
                 raise ValueError("Unmatched QNX reply")
             return {**result, "hands": obs.hands, "zone": obs.zone, "photo": obs.photo,
                     "quality": ("UNAVAILABLE", "UNCERTAIN", "VISIBLE")[obs.quality],
                     "captured_ms": obs.captured, "schema_version": 1,
-                    "processor": "QNX", "origin": ("REPLAY", "CLIP", "CAMERA")[obs.mode]}
+                    "processor": "QNX", "origin": ("REPLAY", "CLIP", "CAMERA", "BENCH")[obs.mode]}
         yield send
     finally:
         process.stdin.close()
@@ -134,6 +135,8 @@ async def visual(socket, send, detector):
 
 def attach(app, command):
     detector = Detector()
+    from host.api.bench import attach_bench
+    attach_bench(app, command, detector, guest)
     slots = asyncio.Semaphore(8)
 
     @app.websocket("/api/v1/workcell/{channel}")

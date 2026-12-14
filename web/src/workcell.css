@@ -30,6 +30,21 @@ button.aid-button:hover,.real:hover {background:#633637;color:white}
 .device {display:block;width:100%;margin-top:10px;padding:8px;border-radius:5px;background:#12212d;color:white;border:1px solid var(--line)}
 .mini .hand-alert {font-size:11px}
 .board {margin-top:16px}
+.perspective,.held {display:flex;align-items:center;gap:8px;font-size:12px;margin:14px 0}
+.held {color:var(--amber)}
+.held input {min-width:0;flex:1;accent-color:var(--mint)}
+.perspective button[aria-pressed=true] {background:#143b36;border-color:#297164;color:var(--mint)}
+.perspective .link {margin-left:auto}
+.table-model {position:relative;overflow:hidden;margin-top:12px;border-radius:9px}
+.table-model canvas {display:block;width:100%;aspect-ratio:1.55;touch-action:none;cursor:grab}
+.table-model canvas:active {cursor:grabbing}
+.table-model button {position:absolute;top:10px;right:10px;font-size:11px;padding:5px 8px}
+.table-model small {position:absolute;left:12px;top:15px;font:600 11px monospace;color:#8ae9ce;pointer-events:none}
+.bench-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}
+.bench-grid .sensor {min-width:0;padding:16px}
+.bench-control .reading {justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.bench-control .reading span {margin-right:auto}
+@media(max-width:600px){.bench-grid{grid-template-columns:1fr}}
 .board-stats {display:grid;grid-template-columns:repeat(auto-fit,minmax(116px,1fr));gap:14px;padding:16px 0;border-bottom:1px solid var(--line)}
 .board-stats small {display:block;margin-bottom:6px;color:var(--dim)}
 .board-stats b {font:600 16px monospace}

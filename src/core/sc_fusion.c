@@ -54,7 +54,7 @@ static int separation(const observation_t *o)
 
 static bool valid(const observation_t *o)
 {
-    if (o->mode < REPLAY || o->mode > CAMERA || o->session < 1 || o->seq < 1 ||
+    if (o->mode < REPLAY || o->mode > BENCH || o->session < 1 || o->seq < 1 ||
         o->now < 0 || o->capture < 1 || o->captured < 0 || o->captured > o->now ||
         o->quality < DISCONNECTED || o->quality > VISIBLE ||
         o->hands < 0 || o->hands > SC_MAX_HANDS ||
@@ -65,7 +65,8 @@ static bool valid(const observation_t *o)
         o->counts < -1000000 || o->counts > 1000000 ||
         o->microns < 1 || o->microns > 1000 || o->mouse < 0 || o->mouse > 1 ||
         o->photo < -1 || o->photo > 1 || o->action < NONE || o->action > START ||
-        (o->mode != REPLAY && (o->action || o->photo != -1 || o->mouse))) return false;
+        (o->mode != REPLAY && (o->action || o->photo != -1 ||
+                               (o->mouse && o->mode != BENCH)))) return false;
     for (int h = 0; h < o->hands; h++)
         for (int i = 0; i < SC_POINTS; i++) {
             point_t p = o->joints[h][i];
@@ -78,14 +79,14 @@ static void workpiece(fusion_t *f, const observation_t *o, fusion_result_t *r)
 {
     int dx = o->counts - f->previous;
     f->previous = o->counts;
+    if (o->mouse && dx < 0 && f->reverse_steps < 3) f->reverse_steps++;
+    if (!o->mouse || dx >= 0) f->reverse_steps = 0;
     if (!o->mouse || o->photo < 0) {
         f->referenced = false;
         f->photo = -1;
-        f->edge_count = f->reverse_steps = 0;
+        f->edge_count = 0;
     } else {
         if (dx) f->direction = dx > 0 ? 1 : -1;
-        if (dx < 0 && f->reverse_steps < 3) f->reverse_steps++;
-        if (dx >= 0) f->reverse_steps = 0;
         /* Confirm the edge twice, retaining the count at the first observation.
          * A reverse crossing cannot establish a new origin. */
         if (o->photo != f->candidate || !f->edge_count) {

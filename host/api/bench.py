@@ -1,0 +1,161 @@
+"""Opt-in, bounded desk tests. No recordings, actuator access or remote inference."""
+import asyncio
+import base64
+import hashlib
+import hmac
+import os
+from pathlib import Path
+import secrets
+import struct
+from time import monotonic
+
+import cv2
+from fastapi import WebSocket, WebSocketDisconnect
+import numpy as np
+
+from host.vision.detector import Tracker
+from host.vision.observations import Observation
+
+CHANNELS = ("acer", "phone", "mouse")
+KEY = Path("build/h4/bench.key")
+
+
+def render(detector, tracker, data, ms):
+    frame = np.frombuffer(data, np.uint8, offset=8).reshape(240, 320, 4)
+    image = cv2.cvtColor(frame, cv2.COLOR_RGBA2BGR)
+    hands, quality = detector.detect(cv2.resize(image, (640, 480)), tracker, ms)
+    ok, photo = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 78])
+    if not ok:
+        raise ValueError("Image unavailable")
+    return hands, quality, base64.b64encode(photo).decode("ascii")
+
+
+def local(ws):
+    host = ws.headers.get("host", "")
+    return host.split(":")[0] in ("127.0.0.1", "localhost") and ws.headers.get("origin") == "http://" + host
+
+
+def mouse_row(row):
+    if not isinstance(row, dict) or set(row) != {"device", "x", "y", "reports", "connected"}:
+        raise ValueError("Invalid motion packet")
+    if any(type(row[k]) is not int or abs(row[k]) > 1000000 for k in ("x", "y", "reports", "device")):
+        raise ValueError("Invalid motion count")
+    if not 0 <= row["device"] <= 255 or row["reports"] < 0 or type(row["connected"]) is not bool:
+        raise ValueError("Invalid device")
+    return row
+
+
+def attach_bench(app, command, detector, guest):
+    if os.environ.get("SC_BENCH") != "1":
+        return
+    key = secrets.token_hex(32)
+    KEY.parent.mkdir(exist_ok=True, parents=True)
+    KEY.unlink(missing_ok=True)
+    with KEY.open("x") as out:
+        os.fchmod(out.fileno(), 0o600)
+        out.write(key)
+
+    latest, updated, stats, clients = {}, {}, {}, {}
+
+    def current(name):
+        if name in clients and monotonic() - updated.get(name, 0) < .5:
+            return latest.get(name)
+        return None
+
+    def snapshot():
+        return {k: {"active": bool(current(k)), **v} for k, v in stats.items()}
+
+    @app.get("/api/v1/bench/status")
+    async def summary():
+        return snapshot()
+
+    @app.websocket("/api/v1/bench/view")
+    async def view(ws: WebSocket):
+        if not local(ws):
+            return await ws.close(code=1008)
+        await ws.accept()
+        try:
+            while True:
+                await ws.send_json({k: current(k) for k in CHANNELS})
+                try:
+                    message = await asyncio.wait_for(ws.receive_text(), .095)
+                    if message == "STOP":
+                        for stream in list(clients.values()):
+                            await stream.close(code=1000)
+                except asyncio.TimeoutError:
+                    pass
+        except (WebSocketDisconnect, OSError, RuntimeError):
+            pass
+
+    @app.websocket("/api/v1/bench/input/{name}")
+    async def input_stream(ws: WebSocket, name: str):
+        if name not in CHANNELS or not local(ws):
+            return await ws.close(code=1008)
+        await ws.accept()
+        expected = hmac.new(key.encode(), name.encode(), hashlib.sha256).hexdigest()
+        try:
+            proof = await asyncio.wait_for(ws.receive_text(), 5)
+            if not secrets.compare_digest(proof, expected) or name in clients:
+                return await ws.close(code=1008)
+            clients[name] = ws
+            stats[name] = counters = dict(samples=0, tracked=0, near=0, entry=0, stale=0,
+                                         uncertain=0, forward=0, reverse=0, reports=0)
+            async with guest(command) as send:
+                # Warm up the typed SSH channel before asking for the first pixel.
+                await send(Observation(1, 1, 0, 1, 0, [], mode=3, quality=0, mouse=0, photo=-1))
+                await ws.send_text("READY")
+                start = monotonic()
+                tracker = Tracker()
+                seq = capture = observed = 0
+                stamp = -1
+                while monotonic() - start < 900:
+                    seq += 1
+                    before = monotonic()
+                    picture = None
+                    if name == "mouse":
+                        motion = mouse_row(await asyncio.wait_for(ws.receive_json(), 3))
+                        ms = max(stamp+1, int((monotonic()-start)*1000))
+                        identity = seq
+                        hands, quality = [], 0
+                    else:
+                        data = await asyncio.wait_for(ws.receive_bytes(), 10)
+                        if len(data) != 320*240*4 + 8:
+                            raise ValueError("Invalid camera packet")
+                        identity, ms = struct.unpack_from("<II", data)
+                        if not capture < identity <= 2147483647 or not stamp < ms < 2147000000:
+                            raise ValueError("Old frame")
+                        before = monotonic()
+                        hands, quality, picture = await asyncio.to_thread(render, detector, tracker, data, ms)
+                        motion = (current("mouse") or {}).get("input")
+                    stamp, capture = ms, identity
+                    observed = max(observed, ms+round((monotonic()-before)*1000))
+                    present = bool(motion and motion["connected"])
+                    obs = Observation(2, seq, observed, capture, ms, hands, mode=3, quality=quality,
+                                      counts=motion["x"] if present else 0, mouse=int(present), photo=-1)
+                    row = await send(obs)
+                    if name != "mouse" and monotonic()-before >= .35:
+                        row.update(hands=[], vision="VISION STALE", distance=None)
+                    label = row["vision"]
+                    counters["samples"] += 1
+                    counters["tracked"] += bool(row["hands"])
+                    counters["near"] += label == "PROXIMITY WARNING"
+                    counters["entry"] += label == "ZONE ENTRY"
+                    counters["stale"] += label == "VISION STALE"
+                    counters["uncertain"] += row["quality"] == "UNCERTAIN"
+                    counters["forward"] += row["motion"] == "FORWARD"
+                    counters["reverse"] += row["motion"] == "REVERSE"
+                    if present:
+                        counters["reports"] = motion["reports"]
+                    latest[name] = {**row, "image": picture, "input": motion, "stats": counters}
+                    updated[name] = monotonic()
+                    await ws.send_json({"capture": capture, "vision": label, "motion": row["motion"]})
+        except (asyncio.TimeoutError, KeyError, TypeError, ValueError, RuntimeError, OSError, WebSocketDisconnect, cv2.error):
+            pass
+        finally:
+            if clients.get(name) is ws:
+                clients.pop(name)
+                latest.pop(name, None)
+            try:
+                await ws.close()
+            except (WebSocketDisconnect, RuntimeError, OSError):
+                pass

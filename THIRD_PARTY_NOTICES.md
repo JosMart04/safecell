@@ -12,6 +12,8 @@ SafeCell contains the team's C, Python, shell and TypeScript sources, test data 
 | [FastAPI](https://github.com/fastapi/fastapi), [Uvicorn](https://github.com/encode/uvicorn), [websockets](https://github.com/python-websockets/websockets) | Loopback HTTP and WebSocket service | MIT, BSD-3-Clause and BSD-3-Clause respectively |
 | [Node.js](https://github.com/nodejs/node), npm, [TypeScript](https://github.com/microsoft/TypeScript), [Vite](https://github.com/vitejs/vite) | Web build | MIT and bundled terms, Artistic-2.0, Apache-2.0, MIT |
 | [React](https://github.com/facebook/react) and React DOM | Local dashboard | MIT |
+| [Three.js](https://github.com/mrdoob/three.js) and OrbitControls | Optional three-dimensional training view | MIT |
+| [FFmpeg](https://ffmpeg.org/legal.html) and [ADB](https://android.googlesource.com/platform/packages/modules/adb/) | Optional local device adapters, supplied separately | FFmpeg LGPL or GPL depending on build, ADB source Apache-2.0 with component notices. Browser and platform installations are external prerequisites |
 | [Lucide](https://lucide.dev/license) | Interface icons | ISC and MIT for Feather-derived icons |
 | [OpenCV](https://github.com/opencv/opencv) and [opencv-python-headless](https://github.com/opencv/opencv-python) | CPU inference and public clip decoding | Apache-2.0, MIT packaging and bundled component notices including FFmpeg |
 | [NumPy](https://numpy.org/doc/stable/license.html) | Image buffers and landmark coordinates | BSD-3-Clause with bundled notices |

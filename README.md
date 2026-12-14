@@ -69,7 +69,9 @@ export SC_DASHBOARD_PORT=8098
 make dashboard-h4
 ```
 
-Open [SafeCell on loopback](http://127.0.0.1:8098/) and select **Session**. The ESP32 simulator card separates the QNX permit, acknowledgment and logical output. Relay contact and rotation remain unknown. [USB camera options](docs/usb-camera.md) are a feasibility review only.
+Open [SafeCell on loopback](http://127.0.0.1:8098/) and select **Session**. The ESP32 simulator card separates the QNX permit, acknowledgment and logical output. Relay contact and rotation remain unknown. The optional [physical input bench](docs/usb-camera.md) supports a USB phone camera, a laptop feed and relative mouse counts.
+
+Choose **Workcell → 3D table** for an interactive view of the QNX exercise. Drag to orbit, scroll to zoom and pause to inspect buffered events. The display uses illustrative depth. It does not estimate physical depth or simulate mechanical stopping.
 
 Run `make verify-workcell verify-dashboard` in a second terminal to check the streams, both recoveries and both export formats. Use Ctrl+C or `make stop-dashboard` to stop the simulation.
 

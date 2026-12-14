@@ -8,13 +8,15 @@
     "build": "tsc --noEmit && vite build && node notices.mjs"
   },
   "dependencies": {
+    "lucide-react": "1.91.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "lucide-react": "1.91.0"
+    "three": "0.180.0"
   },
   "devDependencies": {
     "@types/react": "19",
     "@types/react-dom": "19",
+    "@types/three": "0.180.0",
     "typescript": "5.9.3",
     "vite": "7.3.8"
   }

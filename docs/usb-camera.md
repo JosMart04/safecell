@@ -1,10 +1,27 @@
-# USB-only camera feasibility
+# USB camera and physical input bench
 
-Design review only. Neither phone has been queried, paired or tested. SafeCell enumerates browser video inputs after the user grants camera access. Select a Windows video source in Workcell. If a device is added later, stop and re-enable the camera to refresh the list.
+The Galaxy A30s running Android 11 was tested over a USB data cable using a local browser page. The Redmi has not been tested. This bench is opt-in. The normal simulation never starts a camera or mouse agent.
+
+1. Complete [controller setup](controller.md). In WSL start `SC_BENCH=1 SC_DASHBOARD_PORT=8098 make dashboard-h4`. Select **Workcell → Sensor bench**. The private session key in `build/h4` is regenerated each launch.
+2. In Windows terminals at the repository root, use Python 3.12 with `websockets==17.4`. Each command below starts one bounded physical test. Only run the ones you intend to use.
+
+```powershell
+python tools/windows/bench.py mouse --seconds 300
+python tools/windows/bench.py acer --seconds 300
+python tools/windows/bench.py phone --seconds 390
+```
+
+The mouse agent selects the first relative mouse that moves. Pass `--device N` to choose a specific 1-based enumeration index. Indices may change. X and Y are relative counts. Without a photoelectric edge no absolute position is reported. The laptop agent requires FFmpeg with DirectShow and a 640 × 480 YUYV422 source at 30 FPS. Override the camera name with `--camera`. Close other camera users before opening the laptop feed.
+
+The phone launcher uses [ADB reverse](https://developer.android.com/develop/ui/views/layout/webapps/access-local-server) on USB port 8139 to Windows loopback port 8098. Unlock the phone, authorize only your own computer and allow camera access in the local browser. No APK or virtual webcam is required. The tested launcher targets the existing Chrome installation on the device. Keep the local page in front. **Stop inputs** closes the streams. Phone capture also ends on hiding the page, a connection timeout or after five minutes. Let the launcher exit to remove its temporary mapping. If interrupted, check `adb -d reverse --list` and remove only this test mapping with `adb -d reverse --remove tcp:8139`. Revoke debugging authorization after testing.
+
+The local dashboard shows both feeds and counters. Frames stay in memory and only observations reach QNX. The BENCH mode accepts relative motion and camera geometry, with no physical reference, no operator commands and no authority over grants. The latest mouse reading is a local association, without hardware clock synchronization. The two projections have no depth calibration. Results on the bench do not establish accuracy or safety.
+
+## Alternative routes considered
 
 | Device | Evidence | Candidate path |
 | --- | --- | --- |
-| Samsung Galaxy A30s | [Samsung's SM-A307G update record](https://doc.samsungmobile.com/SM-A307G/010593200128/eng.html) lists Android 11. Check the installed version. | On Android 11 mirror the screen with a camera preview open. Direct scrcpy camera capture requires Android 12. |
+| Samsung Galaxy A30s | [Samsung's SM-A307G update record](https://doc.samsungmobile.com/SM-A307G/010593200128/eng.html) lists Android 11. | Prefer the USB browser path above. Direct scrcpy camera capture requires Android 12. |
 | Redmi Note 11 Pro+ | [Xiaomi's global 5G specifications](https://www.mi.com/global/product/redmi-note-11-pro-plus-5g/specs/) list Android 11 at launch. Variants and updates differ. | Prefer direct camera mirroring if the installed version is Android 12 or newer. Otherwise evaluate the preview path. |
 
 If the phone actually offers **Webcam** in its USB settings, try that first. [Android's UVC implementation](https://source.android.com/docs/core/camera/webcam) requires device support beginning with Android 14 QPR1. USB debugging alone does not expose a webcam.
