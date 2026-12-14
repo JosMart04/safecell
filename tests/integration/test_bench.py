@@ -13,7 +13,7 @@ from time import monotonic, sleep
 import unittest
 from unittest import mock
 from urllib.error import HTTPError
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 from fastapi import FastAPI
 import uvicorn
@@ -97,6 +97,22 @@ class Bench(unittest.TestCase):
             if "bench" in path and methods:
                 self.assertEqual(methods, {"GET"}, path)
         self.assertEqual(self.key.stat().st_mode & 0o777, 0o600)
+
+    def test_pairing_only_for_the_local_page(self):
+        def pair(name, headers):
+            request = Request(f"http://{self.host}/api/v1/bench/pair/{name}", headers=headers)
+            with urlopen(request, timeout=5) as r:
+                return json.loads(r.read())
+        same = {"Sec-Fetch-Site": "same-origin"}
+        self.assertEqual(pair("acer", same)["token"], self.token("acer"))
+        self.assertNotEqual(pair("mouse", same)["token"], self.token("acer"))
+        refused = [("acer", {}), ("acer", {"Sec-Fetch-Site": "cross-site"}),
+                   ("acer", {"Sec-Fetch-Site": "same-site"}), ("relay", same),
+                   ("acer", {**same, "Host": "rebound.example:8098"})]
+        for name, headers in refused:
+            with self.assertRaises(HTTPError, msg=(name, headers)) as caught:
+                pair(name, headers)
+            self.assertIn(caught.exception.code, (403, 404))
 
     def test_rejects_bad_token_and_foreign_origin(self):
         with self.open("mouse", proof="0" * 64) as ws:

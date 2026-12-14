@@ -3,7 +3,13 @@
 The Galaxy A30s running Android 11 was tested over a USB data cable using a local browser page. The Redmi has not been tested. This bench is opt-in. The normal simulation never starts a camera or mouse agent.
 
 1. Complete [controller setup](controller.md). In WSL start `SC_BENCH=1 SC_DASHBOARD_PORT=8098 make dashboard-h4`. Select **Workcell → Sensor bench**. The private session key in `build/h4` is regenerated each launch.
-2. In Windows terminals at the repository root, use Python 3.12 with `websockets==17.4`. Each command below starts one bounded physical test. Only run the ones you intend to use.
+2. From the browser, without extra tools:
+   - **Laptop camera → Start camera** uses the browser's camera, like the Simulation preview, and streams 320 × 240 frames to QNX fusion. **Stop camera** releases it.
+   - **Workpiece mouse → Capture mouse** uses the browser's Pointer Lock with unadjusted movement where available. Relative counts reach QNX about 20 times a second. Press Esc to release. The browser cannot tell mice apart, so leave the touchpad alone during a run. If a window refuses the lock, counting continues only while the cursor is over the page.
+   - **Android phone** needs one USB forward from Windows with [Android platform tools](https://developer.android.com/tools/releases/platform-tools): `adb reverse tcp:8139 tcp:8098`. Then open Chrome on the phone at `127.0.0.1:8139/usb.html` and tap **Start camera**. Remove it afterwards with `adb reverse --remove tcp:8139`. The page shows these commands with copy buttons.
+
+   These pages pair through `/api/v1/bench/pair/{channel}`. It answers only a same-origin browser request on a loopback host name, which refuses other sites and DNS rebinding. Any local process running as your user can already read the key file.
+3. Optional Windows agents remain available for a specific USB mouse or a DirectShow camera. In Windows terminals at the repository root, use Python 3.12 with `websockets==17.4`. Each command below starts one bounded physical test. Only run the ones you intend to use.
 
 ```powershell
 python tools/windows/bench.py mouse --seconds 300

@@ -2,7 +2,8 @@ const video=document.querySelector("video")
 const label=document.querySelector("#status")
 const start=document.querySelector("#start")
 const stop=document.querySelector("#stop")
-const key=location.hash.slice(1)
+// The Windows launcher passes the token in the fragment. A plain USB forward pairs from this origin.
+let key=location.hash.slice(1)
 history.replaceState(null,"",location.pathname)
 let source, socket, timer, expiry, busy=false
 function end(message){
@@ -19,7 +20,14 @@ function end(message){
   stop.hidden=true
 }
 async function begin(){
-  if(busy || !key){label.textContent="Pair over USB first";return}
+  if(busy)return
+  if(!key){
+    try{
+      const reply=await fetch("/api/v1/bench/pair/phone",{cache:"no-store"})
+      if(reply.ok)key=(await reply.json()).token
+    }catch{}
+  }
+  if(!key){label.textContent="Open this page on 127.0.0.1 through the USB forward";start.hidden=false;stop.hidden=true;return}
   busy=true
   start.hidden=true
   stop.hidden=false

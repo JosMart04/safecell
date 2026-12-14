@@ -10,7 +10,7 @@ import struct
 from time import monotonic
 
 import cv2
-from fastapi import WebSocket, WebSocketDisconnect
+from fastapi import HTTPException, Request, WebSocket, WebSocketDisconnect
 import numpy as np
 
 from host.vision.detector import Tracker
@@ -33,6 +33,17 @@ def render(detector, tracker, data, ms):
 def local(ws):
     host = ws.headers.get("host", "")
     return host.split(":")[0] in ("127.0.0.1", "localhost") and ws.headers.get("origin") == "http://" + host
+
+
+def same_page(request):
+    """Only a page served by this loopback dashboard may read a pairing token.
+
+    The Host check refuses DNS rebinding and Sec-Fetch-Site refuses other sites in the browser.
+    A local process running as this user can already read the key file, so it gains nothing.
+    """
+    host = request.headers.get("host", "")
+    return (host.split(":")[0] in ("127.0.0.1", "localhost") and
+            request.headers.get("sec-fetch-site") == "same-origin")
 
 
 def mouse_row(row):
@@ -68,6 +79,14 @@ def attach_bench(app, command, detector, guest, key_file=KEY):
     @app.get("/api/v1/bench/status")
     async def summary():
         return snapshot()
+
+    @app.get("/api/v1/bench/pair/{name}")
+    async def pair(name: str, request: Request):
+        # Lets the dashboard and the USB phone page start a channel without the Windows agents.
+        if name not in CHANNELS or not same_page(request):
+            raise HTTPException(403, "Open this from the local SafeCell page")
+        return {"channel": name,
+                "token": hmac.new(key.encode(), name.encode(), hashlib.sha256).hexdigest()}
 
     @app.websocket("/api/v1/bench/view")
     async def view(ws: WebSocket):

@@ -135,7 +135,8 @@ export function Preview({expanded}:{expanded:boolean}) {
     player.srcObject=stream
     return ()=>{stream?.getTracks().forEach(track=>track.stop());player.srcObject=null}
   },[stream])
-  const active=visible || !!stream
+  // Away from Workcell the example clip sleeps. Only a live camera keeps a monitor on other pages.
+  const active=(visible && expanded) || !!stream
   useEffect(()=>{
     if(!active){set(null);return}
     let disposed=false, connection:WebSocket, retry:number, callback=0, watchdog:number
@@ -210,7 +211,7 @@ export function Preview({expanded}:{expanded:boolean}) {
   // Only a live camera keeps a compact monitor pinned while scrolling. The example clip scrolls away.
   const mini=!expanded || (compact && !tuning && !!stream)
   const label=data?.vision || (stalled?"VISION STALE":"CONNECTING")
-  return <aside className={"preview panel"+(mini?" mini":"")+(alert?(alert==="Zone entry"?" entered":" near"):"")}>
+  return <aside className={"preview panel"+(mini?" mini":"")+(!expanded && !stream?" dormant":"")+(alert?(alert==="Zone entry"?" entered":" near"):"")}>
     <div className="heading"><h2><Video/>Camera</h2>
       <span className={"origin "+(stream?"mint":"")}><i className="dot"/>{stream?"Local video":"Example clip"}</span>
     </div>

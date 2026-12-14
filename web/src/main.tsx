@@ -10,6 +10,7 @@ import {Chart} from "./Chart"
 import {Preview, Workcell} from "./Workcell"
 import {Bench} from "./Bench"
 import {Assistance} from "./Assistance"
+import {Guide} from "./Guide"
 import {clock, count, useTelemetry, type Detail, type Frame, type Incident, type Point, type Row} from "./data"
 import "./style.css"
 import "./workcell.css"
@@ -198,6 +199,13 @@ function Diagnostics({frame}: {frame:Frame|null}) {
   </div>
 }
 
+const ledes=[
+  "Live decisions from the QNX supervisor. Policy B withdraws the permit when data goes stale, even while the heartbeat still looks healthy.",
+  "Two scripted faults recur every few seconds. Open a recovered capture to step through the exact moment each policy locks.",
+  "Every lock recorded by the read-only QNX recorder. Open one to replay it or export CSV and JSONL.",
+  "Execution counters, priorities and policy denials reported by QNX for this run.",
+]
+
 function App() {
   const frame=useTelemetry()
   const [page,setPage]=useState(5)
@@ -231,11 +239,19 @@ function App() {
     </div></header>
     <main className="wrap">
       {page===5 && <div className="title"><div><h1>Workcell <span className="tag"><FlaskConical/>{bench&&available?"Bench":"Simulation"}</span></h1>
-        <div className="meta">QNX OS 8.0 <i/> {bench&&available?"Advisory":"Replay"} <i/> No physical outputs</div></div>
-        {available?<button className="secondary" onClick={()=>{
-          history.replaceState(null,"",bench?"/":"/#bench");setBench(!bench)
-        }}>{bench?"Simulation":"Sensor bench"} <ArrowRight/></button>:
-        <button className="secondary" onClick={()=>nav(0)}>Session monitor <ArrowRight/></button>}</div>}
+        <div className="meta">QNX OS 8.0 <i/> {bench&&available?"Advisory":"Replay"} <i/> No physical outputs</div>
+        <p className="lede">{bench&&available
+          ?"Real camera and mouse observations run through the same QNX fusion process. They stay advisory."
+          :"A scripted approach, frozen capture and recovery replayed through QNX fusion, beside a camera advisory."}</p></div>
+        {available?<div className="segmented" role="group" aria-label="Workcell input">
+          <button aria-pressed={!bench} onClick={()=>{history.replaceState(null,"","/");setBench(false)}}><FlaskConical/>Simulation</button>
+          <button aria-pressed={bench} onClick={()=>{history.replaceState(null,"","/#bench");setBench(true)}}><Radio/>Sensor bench</button>
+        </div>:<button className="secondary" onClick={()=>nav(0)}>Session monitor <ArrowRight/></button>}</div>}
+      {page===5 && !(bench&&available) && <Guide go={target=>{
+        if(target==="bench"){history.replaceState(null,"","/#bench");setBench(true);window.scrollTo(0,0)}
+        else if(target==="table")document.querySelector(".perspective")?.scrollIntoView({behavior:"smooth",block:"center"})
+        else nav(target)
+      }} bench={available}/>}
       {bench && available && page===5?<Bench/>:<div className={page===5?"work-grid":page===6?"work-grid assistance":"persistent"}>
         <Preview expanded={page===5}/>
         {page===5 && <Workcell/>}
@@ -248,6 +264,7 @@ function App() {
           <h1>{["Session monitor","Fault lab","Incidents","Diagnostics","About SafeCell"][page]}
             {page<4 && <span className="tag"><FlaskConical/>Simulation</span>}</h1>
           <div className="meta">QNX OS 8.0 <i/> Reference profile <i/> {r?"Session "+String(r.session).padStart(2,"0"):"Telemetry unavailable"}</div>
+          {page<4 && <p className="lede">{ledes[page]}</p>}
         </div>
         {page===0 && <button className="primary" disabled={!recovered} onClick={()=>recovered && open(recovered)}>
           <RotateCcw/>Replay last recovery</button>}</div>
