@@ -80,7 +80,7 @@ def infer(detector, tracker, frame, clip, timestamp):
     return hands, quality, image
 
 
-async def visual(socket, send, detector, guarded=False):
+async def visual(socket, send, detector, guarded=False, publish=None, secondary=False):
     zone = zone_from(socket.query_params)
     mode = socket.query_params.get("source")
     if mode not in ("clip", "camera") or (guarded and mode != "camera"):
@@ -128,6 +128,11 @@ async def visual(socket, send, detector, guarded=False):
             if guarded and result["state"] != "SUPERVISED":
                 raise ValueError("QNX supervision unavailable")
             result.update(image=image, skipped=capture-previous-1 if previous else 0)
+            if publish:
+                publish(frame, result, start)
+            if secondary:
+                # Pace the advisory camera before requesting its next capture.
+                await asyncio.sleep(max(0, .15 - (monotonic()-start)))
             await socket.send_json(result)
             previous = capture
             if clip:
@@ -140,7 +145,9 @@ async def visual(socket, send, detector, guarded=False):
 def attach(app, command, guard=None, monitor=None):
     detector = Detector()
     if guard:
-        guard.attach(app, detector, monitor)
+        # Keep advisory and replay traffic off the guard's model lock. Construct
+        # both CPU models before starting any inference workers.
+        guard.attach(app, Detector(), monitor, command, detector)
     from host.api.bench import attach_bench
     attach_bench(app, command, detector, guest)
     slots = asyncio.Semaphore(8)

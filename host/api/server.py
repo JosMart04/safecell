@@ -120,7 +120,7 @@ def application(monitor, static=True, observer=None, guard=None):
 
     @app.get(API + "/status")
     def status():
-        return monitor.snapshot()
+        return {**monitor.snapshot(), "primary_camera": guard.primary if guard else None}
 
     @app.get(API + "/sources")
     def sources():
@@ -176,7 +176,7 @@ def application(monitor, static=True, observer=None, guard=None):
         await socket.accept()
         try:
             while True:
-                await socket.send_json(monitor.snapshot())
+                await socket.send_json({**monitor.snapshot(), "primary_camera": guard.primary if guard else None})
                 await asyncio.sleep(0.2)
         except (WebSocketDisconnect, OSError):
             pass

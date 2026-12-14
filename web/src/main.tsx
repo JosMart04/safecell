@@ -246,7 +246,7 @@ function App() {
       {page===5 && supervised && <div className="title supervised-title"><div>
         <h1>Workcell <span className="tag"><FlaskConical/>Supervised</span></h1>
         <div className="meta">QNX OS 8.0 <i/> ESP32 simulator <i/> No physical outputs</div>
-        <p className="lede">A hand entering the red zone withdraws the QNX permit. The simulator reports its own output.</p>
+        <p className="lede">The first camera you start supervises the permit. A second camera shows independent alerts.</p>
       </div><button className="secondary" onClick={()=>nav(2)}>Incidents <ArrowRight/></button></div>}
       {page===5 && !supervised && <div className="title"><div><h1>Workcell <span className="tag"><FlaskConical/>{bench&&available?"Bench":"Simulation"}</span></h1>
         <div className="meta">QNX OS 8.0 <i/> {bench&&available?"Advisory":"Replay"} <i/> No physical outputs</div>

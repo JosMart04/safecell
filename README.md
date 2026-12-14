@@ -70,7 +70,7 @@ SC_DASHBOARD_PORT=8098 make dashboard-supervised
 
 The first launch builds a separate private QNX image with an enforcing security policy. Open [Workcell on localhost](http://127.0.0.1:8098/) and check for **SUPERVISED** and **QNX connected**. The camera starts off.
 
-1. Select **Enable camera** in one browser tab. Show an open hand outside the yellow band until **HAND TRACKED** appears.
+1. Select **Enable camera** on the device that should supervise the session. Show an open hand outside the yellow band until **HAND TRACKED** appears.
 2. Keep the hand visible. Select **Reset**, wait for **READY**, then select **Start**. Confirm both **QNX PERMIT 1** and **OUTPUT ON**.
 3. Move through yellow and into red. Compare the QNX decision with the simulator's independently reported output.
 4. Open **Incidents** to inspect the first cause and capture ID. Return to **Workcell**, move the hand back outside both bands and repeat **Reset** and **Start**.
@@ -84,12 +84,17 @@ The first launch builds a separate private QNX image with an enforcing security 
 
 Policy A remains a heartbeat-only comparison. Only B can authorize a renewal. The [profile guide](docs/supervised.md) explains the 350 ms vision window, disconnect handling and recovery. This application setting provides no guarantee of physical response time.
 
+### Laptop and USB phone together
+
+With the dashboard on port 8098, connect an authorized Android phone over USB. In Windows run `adb -d reverse --no-rebind tcp:8139 tcp:8098`. Open `http://127.0.0.1:8139/` on the phone and [Workcell](http://127.0.0.1:8098/) on the laptop. Enable the desired **Supervised** camera first, then the **Advisory** camera. Both appear on the laptop with independent hand overlays. Only the supervised device can reset or start the simulator. See [two-camera setup and switching](docs/supervised.md#two-cameras-on-the-laptop).
+
 ### Verify without a camera
 
 Leave the supervised dashboard running with the camera off. In a second terminal at the repository root, run the following command.
 
 ```bash
 SC_DASHBOARD_PORT=8098 make verify-supervised
+SC_DASHBOARD_PORT=8098 make verify-dual
 ```
 
 The [integration test](tests/controller/supervised.py) sends OpenCV Zoo example frames through the browser's binary input format. It checks the yellow warning, red entry, permit withdrawal, controller feedback, first cause, paused frames, lost visibility, camera disconnect and manual recovery. It also checks that a second camera owner and stale commands are rejected. The test leaves the simulator locked with its output off. It does not measure live camera accuracy.

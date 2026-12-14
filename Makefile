@@ -152,12 +152,15 @@ prepare-h4:
 	python3 tools/qnx/controller.py --prepare
 
 .PHONY: dashboard-h4
-.PHONY: dashboard-supervised verify-supervised
+.PHONY: dashboard-supervised verify-supervised verify-dual
 dashboard-supervised: native web-build $(SIM) $(NATIVE)/sc-link
 	.venv/bin/python tools/qnx/controller.py --serve --supervised
 
 verify-supervised:
 	.venv/bin/python -m tests.controller.supervised
+
+verify-dual:
+	.venv/bin/python -m tests.controller.dual
 
 dashboard-h4: native web-build $(SIM) $(NATIVE)/sc-link
 	.venv/bin/python tools/qnx/controller.py --serve

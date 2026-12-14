@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import json
 import os
+import socket
 import struct
 from threading import Event
 from time import monotonic, sleep
@@ -19,6 +20,7 @@ HOST = "127.0.0.1:" + os.getenv("SC_DASHBOARD_PORT", "8088")
 ORIGIN = "http://" + HOST
 API = ORIGIN + "/api/v1"
 STREAM = "ws://" + HOST + "/api/v1/supervised/camera?source=camera"
+PHONE = "127.0.0.1:8139"
 
 
 def get(path="/status"):
@@ -37,9 +39,11 @@ def wait(check, timeout=6):
     raise AssertionError((r, b))
 
 
-def action(name, row, owner, expected=200):
+def action(name, row, owner, expected=200, phone=False):
     path = f"/supervised/{name}/{row['generation']}"
-    req = Request(API + path, method="POST", headers={"Origin": ORIGIN, "X-SafeCell-Owner": owner})
+    host = PHONE if phone else HOST
+    req = Request(API + path, method="POST", headers={"Host": host, "Origin": "http://"+host,
+                                                     "X-SafeCell-Owner": owner})
     try:
         with urlopen(req, timeout=6) as response:
             code = response.status
@@ -73,13 +77,20 @@ class Camera:
             ws.send(struct.pack("<II", seq, round(1000*(monotonic()-start))) + self.buffers[key])
             row = json.loads(ws.recv(timeout=6))
             assert row["capture"] == seq and row["processor"] == "QNX"
-            assert row["state"] == "SUPERVISED" and row["image"] is None
+            assert row["state"] == ("SUPERVISED" if self.owner else "ADVISORY") and row["image"] is None
             self.last = row
 
     @contextmanager
-    def stream(self):
-        with connect(STREAM, origin=ORIGIN, proxy=None, compression=None) as ws:
-            self.owner = json.loads(ws.recv(timeout=12))["owner"]
+    def stream(self, phone=False):
+        # Reproduce the Host and Origin of the ADB tunnel over a loopback socket.
+        self.phone = phone
+        host = PHONE if phone else HOST
+        with socket.create_connection(("127.0.0.1", int(HOST.split(":")[1]))) as sock, \
+                connect(STREAM.replace(HOST, host), origin="http://"+host, sock=sock,
+                        proxy=None, compression=None) as ws:
+            opened = json.loads(ws.recv(timeout=12))
+            assert opened["channel"] == ("phone" if phone else "laptop")
+            self.owner = opened["owner"]
             with ThreadPoolExecutor(max_workers=1) as pool:
                 thread = pool.submit(self.run, ws)
                 try:
@@ -92,11 +103,11 @@ class Camera:
         self.view = "tracked"
         row = wait(lambda r,b: r["vision"] == "TRACKED" and r["b"] == "LOCKED"
                    and not r["permit"] and not b["logical_output"])
-        action("START", row, self.owner, 409)
-        action("RESET", row, self.owner)
+        action("START", row, self.owner, 409, self.phone)
+        action("RESET", row, self.owner, phone=self.phone)
         ready = wait(lambda r,b: r["b"] == "READY" and not b["logical_output"])
-        action("START", row, self.owner, 409)
-        action("START", ready, self.owner)
+        action("START", row, self.owner, 409, self.phone)
+        action("START", ready, self.owner, phone=self.phone)
         wait(lambda r,b: r["b"] == "RUNNING" and r["permit"] and b["logical_output"]
              and b["state"] == "ACTIVE" and b["ack"] > 0)
 

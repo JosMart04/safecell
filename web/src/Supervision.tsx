@@ -16,6 +16,8 @@ export function Supervision({frame, owner, camera, result}:{
     r?.first==="VISION_LOST"?"Hand tracking was lost":r?.reason.replaceAll("_"," ")
   const step=!r || !board?"Waiting for QNX and the ESP32 simulator.":
     r.lost?"Controller disconnected. Restart the simulator session.":
+    !owner && frame.primary_camera?"Supervision is active on the "+(frame.primary_camera==="phone"?"USB phone":"laptop")+". Use Reset and Start there. Stop that camera to switch.":
+    camera && result?.state==="ADVISORY"?"This camera is advisory. Select Use for supervision to take control.":
     !camera?"Enable the camera and show an open hand to the left of the red box.":
     !owner?"Connecting to the camera stream…":
     running?"Move your hand into the red box. Watch the QNX permit and the simulated output.":
@@ -60,7 +62,7 @@ export function Supervision({frame, owner, camera, result}:{
     </section>
     <section className="panel guard-guide">
       <h2><ScanLine/>Try a crossing</h2>
-      <p><b className="amber">Yellow</b> warns. <b className="red">Red</b> withdraws the permit. If tracking expires, QNX locks the session too.</p>
+      <p>On the supervised camera, <b className="amber">yellow</b> warns and <b className="red">red</b> withdraws the permit. If tracking expires, QNX locks the session too.</p>
       <p>Move back into view and select Reset, then Start. Returning your hand alone cannot restart the simulator.</p>
     </section>
   </div>

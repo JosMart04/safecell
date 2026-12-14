@@ -87,4 +87,16 @@ stop.onclick=()=>end("Camera stopped")
 start.onclick=begin
 window.onpagehide=()=>end("Camera stopped")
 document.addEventListener("visibilitychange",()=>{if(document.hidden && source)end("Camera stopped")})
-begin()
+async function launch(){
+  if(!key && location.port==="8139"){
+    try{
+      const status=await fetch("/api/v1/status",{cache:"no-store"})
+      if(status.ok && (await status.json()).profile==="SUPERVISED"){
+        location.replace("/")
+        return
+      }
+    }catch{}
+  }
+  begin()
+}
+launch()

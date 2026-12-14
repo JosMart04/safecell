@@ -199,6 +199,40 @@ button.aid-button:hover,.real:hover {background:#633637;color:white}
   .guard-output,.guard-readings b {font-size:11px}
   .guard-readings {gap:5px}
 }
+/* Two camera projections share the screen without sharing permit authority. */
+.phone-view.entered {border-color:var(--red);box-shadow:inset 0 0 0 2px var(--red)}
+.phone-view.near {border-color:var(--amber)}
+.phone-help {color:#b6c4d0;line-height:1.6;margin-top:12px;font-size:13px}
+.phone-help summary {cursor:pointer;color:var(--mint);margin-top:12px}
+.phone-help code {display:block;background:#081017;border-radius:6px;padding:9px 12px;margin:10px 0;overflow-wrap:anywhere}
+.preview .promote {margin-top:12px;width:100%}
+.supervised:has(.phone-view) .heading {height:auto;min-height:24px;flex-wrap:wrap;gap:6px}
+.supervised:has(.phone-view) .preview-actions {gap:6px}
+.supervised:has(.phone-view) .preview-actions button {padding:9px;font-size:12px}
+.supervised:has(.phone-view) .guard-stack .explain {min-height:0}
+.supervised:has(.phone-view) .device {max-width:100%}
+@media(min-width:1081px) {
+  .supervised:has(.phone-view) {grid-template-columns:repeat(2,minmax(0,1fr)) minmax(335px,.96fr);gap:14px}
+  .supervised:has(.phone-view) .panel {padding:16px}
+  .supervised:has(.phone-view) .guard-readings b {font-size:12px}
+}
+@media(min-width:620px) and (max-width:1080px) {
+  .supervised:has(.phone-view) {grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  .work-grid.supervised:has(.phone-view) .preview:not(.mini) {position:relative;top:auto}
+  .supervised:has(.phone-view) .guard-stack {grid-column:1/-1;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  .supervised:has(.phone-view) .guard-stack>section:first-child {grid-row:span 2}
+  .supervised:has(.phone-view) .guard-guide p {font-size:12px;line-height:1.45}
+  .supervised:has(.phone-view) .panel {padding:13px}
+  .supervised:has(.phone-view) .reading {margin:9px 0}
+  .supervised:has(.phone-view) .preview-actions button svg {display:none}
+  .supervised .phone-view .view {max-width:100%;width:min(100%,60vh)}
+}
+@media(max-width:619px) {
+  .supervised .phone-view {grid-row:2}
+  .supervised .phone-view:not(.receiving) {grid-row:3}
+  .supervised .phone-view .view {max-width:100%;width:min(100%,60vh)}
+}
+
 /* Sensor bench: one action per source, status chips and copyable commands. */
 .chip {display:inline-flex;align-items:center;gap:7px;font:600 11px/1 "Segoe UI",sans-serif;letter-spacing:.6px;
   text-transform:uppercase;padding:5px 9px;border-radius:20px;border:1px solid currentColor;opacity:.9}

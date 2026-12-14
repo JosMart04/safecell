@@ -1,5 +1,7 @@
 # USB camera and physical input bench
 
+For two live camera views with one QNX permit authority, use the [supervised simulator guide](supervised.md#two-cameras-on-the-laptop). The steps below describe the separate advisory sensor bench.
+
 The Galaxy A30s running Android 11 was tested over a USB data cable using a local browser page. The Redmi has not been tested. This bench is opt-in. The normal simulation never starts a camera or mouse agent.
 
 1. Complete [controller setup](controller.md). In WSL start `SC_BENCH=1 SC_DASHBOARD_PORT=8098 make dashboard-h4`. Select **Workcell → Sensor bench**. The private session key in `build/h4` is regenerated each launch.

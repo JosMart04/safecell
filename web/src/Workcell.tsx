@@ -2,7 +2,7 @@ import {lazy, Suspense, useEffect, useRef, useState} from "react"
 import type {Frame} from "./data"
 import {Supervision} from "./Supervision"
 const Table=lazy(()=>import("./Table"))
-import {Camera, CameraOff, Focus, MoveHorizontal, ScanLine, SlidersHorizontal, Video, Volume2, VolumeX} from "lucide-react"
+import {Camera, CameraOff, Focus, MoveHorizontal, ScanLine, SlidersHorizontal, Smartphone, Video, Volume2, VolumeX} from "lucide-react"
 
 type Joint = [number, number]
 type Hand = {points:Joint[], confidence?:number}
@@ -59,8 +59,63 @@ export function useVisible() {
   return visible
 }
 
+function PhoneView({primary}:{primary:Frame["primary_camera"]}) {
+  const [row,show]=useState<Result|null>(null)
+  const visible=useVisible()
+  useEffect(()=>{
+    if(!visible){show(null);return}
+    let closed=false, ws:WebSocket, retry:number, expiry:number
+    function open(){
+      ws=new WebSocket("ws://"+location.host+"/api/v1/supervised/phone-view")
+      ws.onopen=()=>{if(!closed)ws.send("NEXT")}
+      ws.onmessage=e=>{
+        if(closed)return
+        const data=JSON.parse(e.data)
+        if(!data.online)show(null)
+        else if(data.frame){
+          show(data.frame)
+          clearTimeout(expiry)
+          expiry=window.setTimeout(()=>show(null),400)
+        }
+        if(ws.readyState===1)ws.send("NEXT")
+      }
+      ws.onclose=()=>{if(!closed){show(null);retry=window.setTimeout(open,1800)}}
+    }
+    open()
+    return ()=>{closed=true;clearTimeout(retry);clearTimeout(expiry);ws.close()}
+  },[visible])
+  const entry=row?.vision==="ZONE ENTRY"
+  const near=row?.vision==="PROXIMITY WARNING"
+  return <section className={"panel phone-view"+(row?" receiving":"")+(entry?" entered":near?" near":"")}>
+    <div className="heading"><h2><Smartphone/>USB phone</h2>
+      <span className={"origin "+(row?"mint":"")}><i className="dot"/>
+        {!row?"Waiting":primary==="phone"?"Supervised":"Advisory"}</span></div>
+    {row?<><div className="view">
+      <img src={"data:image/jpeg;base64,"+row.image} alt="USB phone camera preview"/>
+      <svg viewBox="0 0 640 480" aria-label="Phone zone and hand landmarks">
+        <rect x={row.zone[0]-55} y={row.zone[1]-55} width={row.zone[2]+110} height={row.zone[3]+110}
+          rx="55" stroke="#ffcd66" strokeWidth="2" strokeDasharray="6 6" fill="#ffbd60" fillOpacity=".035"/>
+        <Zone box={row.zone} entry={entry}/><Traces hands={row.hands}/>
+      </svg>
+      <small>USB · {row.hands.length} {row.hands.length===1?"HAND":"HANDS"}</small>
+    </div>
+    <div className="reading"><strong className={tint(row.vision)}>{row.vision}</strong>
+      <span>{row.distance==null?"—":row.distance+" px"}</span></div>
+    <p className="hint">{primary==="phone"?"Use Reset and Start on the phone.":"This view reports proximity only."}</p></>:
+      <div className="phone-help">
+        <p>Open <b>127.0.0.1:8139</b> on the phone and tap <b>Enable camera</b>. Keep Chrome visible.</p>
+        <details><summary>USB setup</summary><code>adb -d reverse tcp:8139 tcp:{location.port}</code>
+          <p>Run in Windows with the phone connected. Start the camera you want to supervise first.</p></details>
+      </div>}
+  </section>
+}
+
 export function Preview({expanded,guard}:{expanded:boolean,guard?:Frame}) {
   const guarded=!!guard
+  const phone=guarded && location.port==="8139"
+  const viewOnly=useRef(false)
+  const [attempt,reattach]=useState(0)
+  const [observer,observe]=useState(false)
   const [owner,setOwner]=useState("")
   const visible=useVisible()
   const video=useRef<HTMLVideoElement>(null)
@@ -121,11 +176,12 @@ export function Preview({expanded,guard}:{expanded:boolean,guard?:Frame}) {
       return
     }
     busy(true)
+    if(!device)viewOnly.current=false
     if(!device)soundOn()
     try {
       const next=await navigator.mediaDevices.getUserMedia({
         video:{width:{ideal:640},height:{ideal:480},frameRate:{ideal:30},
-          ...(device?{deviceId:{exact:device}}:{facingMode:"user"})},audio:false})
+          ...(device?{deviceId:{exact:device}}:{facingMode:phone?"environment":"user"})},audio:false})
       next.getVideoTracks()[0].onended=()=>{
         note(guarded?"Camera disconnected. Reconnect to reset the simulator.":"Camera disconnected. Showing the example clip.")
         assign(null);change("clip");move(baseZone);edit(false);enableSound(false)
@@ -145,6 +201,7 @@ export function Preview({expanded,guard}:{expanded:boolean,guard?:Frame}) {
   const active=(visible && expanded && !guarded) || !!stream
   useEffect(()=>{
     setOwner("")
+    observe(false)
     if(!active){set(null);stale(false);return}
     let disposed=false, connection:WebSocket, retry:number, callback=0, watchdog:number
     const player=video.current!
@@ -188,13 +245,16 @@ export function Preview({expanded,guard}:{expanded:boolean,guard?:Frame}) {
     function connect() {
       set(null);stale(false)
       const url=(guarded?"ws://"+location.host+"/api/v1/supervised/camera":address+"vision")+
-        "?source="+source+"&zone="+zone.join(",")
+        "?source="+source+"&zone="+zone.join(",")+(guarded && viewOnly.current?"&role=view":"")
       connection=new WebSocket(url)
       connection.onopen=()=>{if(!disposed && !guarded){timeout();request()}}
       connection.onmessage=e=>{
         if(disposed)return
         const row=JSON.parse(e.data)
-        if(guarded && row.ready){setOwner(row.owner);note("");timeout();request();return}
+        if(guarded && row.ready){
+          viewOnly.current=!row.owner
+          observe(!row.owner);setOwner(row.owner);note("");timeout();request();return
+        }
         if(stream)measure(Math.round(performance.now()-sent))
         if(stream && (row.capture!==pendingId || performance.now()-sent>=350)){
           set(null);stale(true)
@@ -217,18 +277,18 @@ export function Preview({expanded,guard}:{expanded:boolean,guard?:Frame}) {
       cancel()
       connection.close()
     }
-  },[stream,source,zone,active,guarded])
+  },[stream,source,zone,active,guarded,attempt])
 
   // Only a live camera keeps a compact monitor pinned while scrolling. The example clip scrolls away.
   const mini=!expanded || (compact && !tuning && !!stream)
   const idle=guarded && !stream
   const label=idle?"CAMERA OFF":data?.vision || (stalled?"VISION STALE":"CONNECTING")
   return <><aside className={"preview panel"+(mini?" mini":"")+(!expanded && !stream?" dormant":"")+(alert?(alert==="Zone entry"?" entered":" near"):"")}>
-    <div className="heading"><h2><Video/>Camera</h2>
-      <span className={"origin "+(stream?"mint":"")}><i className="dot"/>{stream?"Local video":idle?"Standby":"Example clip"}</span>
+    <div className="heading"><h2><Video/>{guarded?(phone?"USB phone":"Laptop"):"Camera"}</h2>
+      <span className={"origin "+(stream?"mint":"")}><i className="dot"/>{stream?(guarded?(owner?"Supervised":observer?"Advisory":"Connecting"):"Local video"):idle?"Standby":"Example clip"}</span>
     </div>
     <div className="view">
-      <video hidden={!stream} autoPlay muted playsInline ref={video} aria-label="Laptop camera preview"/>
+      <video hidden={!stream} autoPlay muted playsInline ref={video} aria-label={phone?"USB camera preview":"Laptop camera preview"}/>
       {!stream && data?.image && <img src={"data:image/jpeg;base64,"+data.image} alt="OpenCV Zoo sample video"/>}
       {idle?<div className="guard-idle"><CameraOff/><span>Camera is off</span>
         <button className="primary" disabled={pending} onClick={()=>void toggle()}><Camera/>{pending?"Requesting…":"Enable camera"}</button></div>:
@@ -255,6 +315,9 @@ export function Preview({expanded,guard}:{expanded:boolean,guard?:Frame}) {
       {!mini && <button className="secondary" onClick={()=>{adjust(zone);edit(!tuning)}}><Focus/>{tuning?"Cancel":"Zone"}</button>}
     </div>}
     {message && <p className="warning">{message}</p>}
+    {stream && observer && !mini && !guard?.primary_camera && <button className="primary promote"
+      onClick={()=>{viewOnly.current=false;reattach(n=>n+1)}}>Use for supervision</button>}
+    {phone && !mini && <p className="hint">USB video is shared with the local laptop dashboard while this camera is active.</p>}
     {stream && !mini && devices.length>1 && <select className="device" aria-label="Camera source"
       value={stream.getVideoTracks()[0].getSettings().deviceId} disabled={pending}
       onChange={e=>void toggle(e.target.value)}>{devices.map((d,i)=><option value={d.deviceId} key={d.deviceId}>{d.label||"Camera "+(i+1)}</option>)}</select>}
@@ -269,9 +332,10 @@ export function Preview({expanded,guard}:{expanded:boolean,guard?:Frame}) {
     </div>}
     {!mini && <p className="hint">{idle?"Local processing only. No audio capture or video recording.":stream?
       <>{zone===baseZone?"Default":"Custom"} zone · 55 px warning band · {latency && data?latency+" ms round trip":"Waiting for results"}<br/>
-      {guarded?"Changing the zone or camera interrupts supervision.":"Advisory only."} No detection does not mean clear. No recording.</>:
+      {guarded && !observer?"Changing the zone or camera interrupts supervision.":"Advisory only."} No detection does not mean clear. No recording.</>:
       <><a href="https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/palm_detection_mediapipe" target="_blank" rel="noreferrer">OpenCV Zoo · Apache 2.0</a> · Prerecorded annotations. Mint landmarks are local. Camera and sounds are off.</>}</p>}
   </aside>
+  {guard && !phone && expanded && <PhoneView primary={guard.primary_camera}/>}
   {guard && expanded && <Supervision frame={guard} owner={owner} camera={!!stream} result={data}/>}</>
 }
 

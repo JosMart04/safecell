@@ -1,7 +1,9 @@
-"""Single camera owner and two generation-bound actions for the simulator only."""
+"""Two live views, one QNX guard, and one operator for the simulator only."""
 import asyncio
+from base64 import b64encode
 from hmac import compare_digest
 from secrets import token_hex
+from time import monotonic
 
 import cv2
 from fastapi import HTTPException, Request, WebSocket, WebSocketDisconnect
@@ -10,34 +12,98 @@ from host.api.bench import local
 from host.api.workcell import guest, visual, zone_from
 
 
+def is_phone(ws):
+    # The USB reverse tunnel preserves the phone browser's loopback port.
+    # This is a routing label only. Both origins need the same local checks.
+    return ws.headers.get("host", "").endswith(":8139")
+
+
+def thumbnail(frame):
+    ok, jpeg = cv2.imencode(".jpg", cv2.resize(frame, (320, 240)),
+                            [cv2.IMWRITE_JPEG_QUALITY, 79])
+    if not ok:
+        raise ValueError("Preview encoding failed")
+    return b64encode(jpeg).decode("ascii")
+
+
 class Supervised:
     def __init__(self, fusion, operator):
         self.fusion = fusion
         self.operator = operator
         self.owner = None
         self.pending = False
+        self.primary = None
+        self.connected = set()
+        self.phone = None
 
-    def attach(self, app, detector, monitor):
+    def publish_phone(self, frame, row, started):
+        # Only the latest frame is retained. A slow viewer never delays the guard.
+        self.phone = (frame, row, started)
+
+    def attach(self, app, detector, monitor, observer, advisory_detector):
+        @app.websocket("/api/v1/supervised/phone-view")
+        async def phone_view(ws: WebSocket):
+            if not local(ws) or is_phone(ws):
+                return await ws.close(code=1008)
+            await ws.accept()
+            sent = None
+            try:
+                while True:
+                    # The viewer requests the next frame after rendering the last one.
+                    if await asyncio.wait_for(ws.receive_text(), 10) != "NEXT":
+                        return await ws.close(code=1008)
+                    sample = self.phone
+                    message = {"primary": self.primary, "online": False}
+                    if sample and monotonic() - sample[2] < .35:
+                        if sent != sample[2]:
+                            image = await asyncio.to_thread(thumbnail, sample[0])
+                            if self.phone and monotonic() - sample[2] < .35:
+                                message["frame"] = {**sample[1], "image": image}
+                                sent = sample[2]
+                        message["online"] = bool(self.phone and monotonic() - sample[2] < .35)
+                    if not message["online"]:
+                        message.pop("frame", None)
+                        sent = None
+                    await ws.send_json(message)
+                    sample = message = None
+                    await asyncio.sleep(.07)
+            except (asyncio.TimeoutError, WebSocketDisconnect, RuntimeError, OSError, cv2.error):
+                pass
+
         @app.websocket("/api/v1/supervised/camera")
         async def camera(ws: WebSocket):
-            if (not local(ws) or self.owner or ws.query_params.get("source") != "camera"
-                    or set(ws.query_params) - {"source", "zone"}):
+            channel = "phone" if is_phone(ws) else "laptop"
+            role = ws.query_params.get("role", "auto")
+            if (not local(ws) or channel in self.connected or ws.query_params.get("source") != "camera"
+                    or set(ws.query_params) - {"source", "zone", "role"}
+                    or role not in ("auto", "view")):
                 return await ws.close(code=1008)
             try:
                 zone_from(ws.query_params)
             except ValueError:
                 return await ws.close(code=1008)
-            self.owner = token_hex(24)
+            guarded = role == "auto" and self.owner is None
+            self.connected.add(channel)
+            if guarded:
+                self.primary = channel
+                self.owner = token_hex(24)
             try:
                 await ws.accept()
-                async with guest(self.fusion, guarded=True) as send:
-                    await ws.send_json({"ready": True, "owner": self.owner})
-                    await visual(ws, send, detector, guarded=True)
+                async with guest(self.fusion if guarded else observer, guarded=guarded) as send:
+                    await ws.send_json({"ready": True, "owner": self.owner if guarded else "",
+                                        "channel": channel, "primary": self.primary})
+                    await visual(ws, send, detector if guarded else advisory_detector, guarded=guarded,
+                                 publish=self.publish_phone if channel == "phone" else None,
+                                 secondary=not guarded)
             except (WebSocketDisconnect, ValueError, OSError, EOFError, KeyError, RuntimeError,
                     asyncio.TimeoutError, cv2.error):
                 pass
             finally:
-                self.owner = None
+                self.connected.discard(channel)
+                if channel == "phone":
+                    self.phone = None
+                if guarded:
+                    self.owner = self.primary = None
                 try:
                     await ws.close()
                 except (RuntimeError, OSError, WebSocketDisconnect):
@@ -45,7 +111,7 @@ class Supervised:
 
         @app.post("/api/v1/supervised/{action}/{generation}")
         async def operate(request: Request, action: str, generation: int):
-            if (not local(request) or not self.owner or
+            if (not local(request) or not self.owner or is_phone(request) != (self.primary == "phone") or
                     not compare_digest(request.headers.get("x-safecell-owner", "").encode(),
                                        self.owner.encode())):
                 raise HTTPException(403, "Use the active camera tab")
