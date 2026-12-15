@@ -133,3 +133,82 @@ class Release(unittest.TestCase):
         self.assertEqual(call_state(sample("NO_REPLY")),"DISARMED")
         clock.return_value=146
         self.assertEqual(call_state(sample()),"EXPIRED")
+
+def crossing():
+    row=sample("CHECK")
+    row["current"].update(ms=500,session=1,id=16)
+    row["incidents"]=[dict(id=12,ms=490,previous_b="RUNNING",cause="ZONE_ENTRY",
+                           camera="laptop",workcell=True,session=1,run_id="test",trigger="VISION_IPC")]
+    return row
+
+
+class Automatic(unittest.TestCase):
+    def test_only_new_supervised_crossings_and_deliberate_help(self):
+        self.assertEqual(dial.auto_target(crossing(),"test",10),12)
+        self.assertEqual(dial.auto_target(crossing(),"test",12),0)
+        self.assertEqual(dial.auto_target(crossing(),"other",10),0)
+        for changes in (dict(workcell=False),dict(camera=None),dict(cause="VISION_LOST"),
+                        dict(cause="PAUSED_REACH"),dict(previous_b="READY"),dict(session=2),
+                        dict(trigger="TIMER_PULSE"),dict(id=11)):
+            state=crossing()
+            state["incidents"][0].update(changes)
+            self.assertEqual(dial.auto_target(state,"test",10),0)
+        for changes in (dict(ms=3000),dict(permit=1),dict(response="NO_REPLY"),dict(response="CLOSED")):
+            state=crossing()
+            state["current"].update(changes)
+            self.assertEqual(dial.auto_target(state,"test",10),0)
+        for changes in (dict(profile="LIVE"),dict(connected=False),dict(lab_running=True),
+                        dict(age_ms=601),dict(controller=dict(origin="SERIAL"))):
+            self.assertEqual(dial.auto_target({**crossing(),**changes},"test",10),0)
+        self.assertEqual(dial.auto_target(sample(),"test",10),0)
+        self.assertEqual(dial.auto_target({**sample(),"manual_call_id":12},"test",10),12)
+
+    def test_once_and_recheck(self):
+        initial=sample("IDLE")
+        initial["current"]["id"]=10
+        for valid in (True,False):
+            check=crossing()
+            second=crossing() if valid else sample("CLOSED")
+            cooldown=crossing()
+            cooldown["incidents"][0]["id"]=18
+            cooldown["current"].update(id=20,response_id=18)
+            states=[check,second,check,check,cooldown,{**check,"connected":False}]
+            with (TemporaryDirectory() as folder,patch.object(dial,"STATE",Path(folder)),
+                  patch.object(dial,"status",side_effect=states),patch.object(dial,"sleep"),
+                  patch.object(dial,"android",return_value="REQUEST_SENT") as android,
+                  patch.object(dial,"report") as report,patch.object(dial,"confirm_private_call") as prompt):
+                if not valid:
+                    states[-2]=check
+                dial.automatic(initial,"+519"+"0"*8)
+                self.assertEqual(android.call_count,int(valid))
+                prompt.assert_not_called()
+                if valid:
+                    self.assertIn("COOLDOWN",[c.args[1] for c in report.call_args_list])
+
+    def test_dry_run_never_uses_phone(self):
+        initial=sample("IDLE")
+        initial["current"]["id"]=10
+        check=crossing()
+        states=[check,check,{**check,"connected":False}]
+        with (TemporaryDirectory() as folder,patch.object(dial,"STATE",Path(folder)),
+              patch.object(dial,"status",side_effect=states),patch.object(dial,"sleep"),
+              patch.object(dial,"android") as android,patch.object(dial,"report") as report):
+            dial.automatic(initial,None)
+            self.assertIn("SIMULATED",[c.args[1] for c in report.call_args_list])
+            android.assert_not_called()
+
+    def test_stop_from_laptop(self):
+        with (TemporaryDirectory() as folder,patch.object(server,"CALL_FOLDER",Path(folder)),
+              patch.object(dial,"STATE",Path(folder))):
+            state=crossing()
+            app=server.application(SimpleNamespace(snapshot=lambda:state),static=False,guard=SimpleNamespace(primary="laptop"))
+            endpoint=next(r.endpoint for r in app.routes if "private-test" in r.path)
+            token="b"*32
+            dial.report("test","AUTO_READY",automatic=token,expires=dial.time()+120)
+            self.assertEqual(call_state(state),"AUTO_READY")
+            headers=[(b"host",b"127.0.0.1:8098"),(b"origin",b"http://127.0.0.1:8098"),(b"x-safecell-test",token.encode())]
+            self.assertTrue(asyncio.run(endpoint(0,"stop",Request({"type":"http","headers":headers})))["accepted"])
+            self.assertTrue((Path(folder)/("stop-"+token)).exists())
+            dial.report("test","REQUEST_SENT",12,automatic=token,expires=dial.time()+120)
+            state["current"]["response"]="NO_REPLY"
+            self.assertEqual(call_state(state),"REQUEST_SENT")

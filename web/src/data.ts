@@ -14,7 +14,7 @@ export type Row = {
   denied: number, ticks: number, event: string, event_seq: number, capture: number
 }
 export type Incident = {
-  previous_b?:string
+  previous_b?:string,workcell?:boolean
   camera:string|null, trigger:string, origin:string, controller_origin:string, omitted:number, profile:string,
   id: number, ms: number, session: number, name: string, cause: string, first: string,
   gaps: number, recovered: boolean, run_id: string

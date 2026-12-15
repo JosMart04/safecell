@@ -329,3 +329,9 @@ kbd {font:600 11px monospace;padding:2px 6px;border:1px solid #4a5a68;border-bot
 .drill-step {font-weight:650;text-align:center}
 .drill-reason {color:#ffcca0;border-left:3px solid var(--amber)}
 .response-card.active:has(.call-choice) {max-height:calc(100dvh - 124px);overflow:auto}
+.response-steps {order:3;flex:1 1 100%;border-top:1px solid #9d6066;padding-top:10px}
+.response-steps>div {display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin-top:7px}
+.response-steps a {font-size:11px;text-decoration:underline;color:#b6e4f7}
+.response-steps button {font-size:12px;padding:6px 10px;background:#211820;border:1px solid #76545f;border-radius:6px}
+.response-steps button[aria-pressed=true] {background:#f9b5ab;color:#241419}
+.response-card.active:has(.response-steps) {max-height:calc(100dvh - 136px);overflow:auto}

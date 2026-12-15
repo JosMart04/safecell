@@ -73,7 +73,7 @@ class Monitor:
         # QNX stream ID prevents capture-number reuse across reconnects.
         with self.lock:
             slot = self.frame_slot(row["vision_stream"], row["capture"])
-            slot.update(channel=channel, pattern=row.get("pattern"), predictive=row.get("predictive"),
+            slot.update(channel=channel, workcell=row.get("workcell") is True, pattern=row.get("pattern"), predictive=row.get("predictive"),
                         band=row.get("band"), workpiece=row.get("workpiece"), context=row.get("context"), **{k: row[k] for k in (
                 "capture", "captured_ms", "vision", "distance", "quality", "zone",
                 "hands", "prediction", "skipped")})
@@ -158,7 +158,7 @@ class Monitor:
         frame = item["_lock"]["_frame"] or {}
         return {"run_id": self.run, "version": "0.4.0",
                 "origin": "MIXED" if self.profile == "SUPERVISED" or (self.board and not self.feedback) else "SIMULATED",
-                "camera": frame.get("channel"), "decision_source": "QNX",
+                "camera": frame.get("channel"), "workcell": frame.get("workcell",False), "decision_source": "QNX",
                 "controller_origin": "SIMULATOR" if self.feedback else "SERIAL" if self.board else "NONE",
                 "profile": self.profile, **{k: v for k, v in item.items() if k not in ("rows", "_lock")}}
 
@@ -235,6 +235,19 @@ def contact_state(frame):
         state = data["state"]
         if frame["run_id"] != data["run"] or not frame["connected"] or elapsed < 0:
             return "DISARMED", None, 0
+        if data.get("automatic"):
+            token = data["automatic"]
+            remaining = data["expires"]-now
+            row = frame.get("current") or {}
+            matching = (row.get("response") in ("CHECK","HELP","NO_REPLY")
+                        and data["incident"] == row.get("response_id"))
+            waiting = state in ("AUTO_READY","AUTO_SIM","COOLDOWN") and not data["incident"]
+            if (isinstance(token,str) and re.fullmatch("[0-9a-f]{32}",token) and 0<remaining<=3601
+                    and elapsed < (12 if state=="DIALING" else 2)
+                    and (waiting or (matching and state in ("DIALING","REQUEST_SENT","SIMULATED","UNAVAILABLE",
+                                                           "ALREADY_HANDLED","COOLDOWN","CANCELLED")))):
+                return state,token,max(1,int(remaining+.999))
+            return "DISARMED",None,0
         if state in ("PREPARED", "ARMED", "DRILL_READY") and elapsed < 2:
             return state, None, 0
         row = frame.get("current") or {}
@@ -288,6 +301,7 @@ def application(monitor, static=True, observer=None, guard=None):
         contact,challenge,seconds = contact_state(frame) if guard else ("DISARMED", None, 0)
         return {**frame, "contact": contact, "contact_challenge": challenge, "contact_seconds": seconds,
                 "primary_camera": guard.primary if guard else None,
+                "manual_call_id": getattr(guard,"manual_call_id",None),
                 "lab_running": bool(lab and lab.running)}
 
     if guard:
@@ -298,7 +312,13 @@ def application(monitor, static=True, observer=None, guard=None):
                     or request.headers.get("origin") != "http://" + host
                     or not request.headers.get("x-safecell-test")):
                 raise HTTPException(403, "Confirm from the local laptop")
-            return record_choice(live_frame(), incident, request.headers["x-safecell-test"], choice)
+            frame = live_frame()
+            token = frame["contact_challenge"]
+            if (choice=="stop" and incident==0 and token and frame["contact"]!="CONFIRM"
+                    and request.headers["x-safecell-test"]==token):
+                (CALL_FOLDER/("stop-"+token)).touch()
+                return {"accepted":True}
+            return record_choice(frame, incident, request.headers["x-safecell-test"], choice)
 
     @app.get(API + "/status")
     def status():

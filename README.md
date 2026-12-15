@@ -23,6 +23,8 @@ The supervised profile is **simulator only**. No physical board, relay or motor 
 
 Use the [inert bench walkthrough](docs/preventive-demo.md) for camera-specific zone editing, signed USB mouse calibration, and two experimental reach patterns. [The evidence map](docs/prevention-traceability.md) connects the documented incidents to the code, controls and limitations. [The response exercise](docs/response-drill.md) explains the QNX deadline, offline guidance and optional attended private phone test. The public build requires no speech API key.
 
+A supervised red crossing from RUNNING starts the spoken guide immediately. In the [opt-in automatic exercise](docs/response-drill.md#automatic-exercise), Windows requests one real call to a consenting private contact at the same time. The ten-second QNX check does not delay either action. The simulation-only adapter exercises this flow without a phone. No emergency service is dialed automatically.
+
 ## Project milestones
 
 **H5.3–H5.8 · Prevention and response** add an adjustable warning band, trajectory plus feed context, opt-in simulator stops, a QNX injury check, a separate alarm indicator and four supervised fault experiments. Early stops are training hypotheses. They never establish an injury or call an emergency service.

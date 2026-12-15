@@ -300,7 +300,7 @@ export function Preview({expanded,guard}:{expanded:boolean,guard?:Frame}) {
     function connect() {
       set(null);stale(false)
       const url=(supervisingSocket?"ws://"+location.host+"/api/v1/supervised/camera":address+"vision")+
-        "?source="+source+"&zone="+zone.join(",")+(stream?"&band="+band+"&predictive="+Number(predictive):"")+(supervisingSocket && viewOnly.current?"&role=view":"")
+        "?source="+source+"&zone="+zone.join(",")+(stream?"&band="+band+"&predictive="+Number(predictive):"")+(supervisingSocket?"&exercise=workcell":"")+(supervisingSocket && viewOnly.current?"&role=view":"")
       connection=new WebSocket(url)
       connection.onopen=()=>{if(!disposed && !supervisingSocket){timeout();request()}}
       connection.onmessage=e=>{

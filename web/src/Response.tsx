@@ -1,7 +1,15 @@
 import {useEffect,useRef,useState} from "react"
+import topics from "./guide.json"
+import {sources,type Topic} from "./assistance"
 import type {Frame} from "./data"
 
+// The same reviewed, cited text drives the captions and the local audio.
+const sequence:Topic[]=["safety","bleeding","part","support"]
 const channels:Record<string,string>={
+  AUTO_READY:"Automatic private call · A red crossing from RUNNING calls the volunteer immediately.",
+  AUTO_SIM:"Automatic drill · Calls are simulated.",
+  COOLDOWN:"Call cooldown · No redial. Wait for Automatic private call before a new exercise.",
+  ALREADY_HANDLED:"This incident has already been handled. No retry.",
   DISARMED:"Local guide only · Private call unavailable",
   PREPARED:"Private test ready · Confirm the real call here after requesting help.",
   CONFIRM:"One real call to the selected private volunteer. Confirm only with their consent, an unlocked USB phone and acceptance of possible charges.",
@@ -19,6 +27,8 @@ export function ResponsePanel({frame,guide,reading}:{frame:Frame,guide:()=>void,
   const phase=r?.response
   const check=phase==="CHECK", escalated=phase==="HELP"||phase==="NO_REPLY"
   const channel=frame.contact??"DISARMED"
+  const auto=!!frame.contact_challenge && channel!=="CONFIRM"
+  const instant=channel==="AUTO_READY" && !check && !escalated && location.port==="8098"
   const [pending,send]=useState(false),[error,note]=useState("")
   const [muted,mute]=useState(location.port==="8139"),[silent,setSilent]=useState(false),[speaking,speak]=useState(false)
   const [answering,answer]=useState(false)
@@ -26,8 +36,13 @@ export function ResponsePanel({frame,guide,reading}:{frame:Frame,guide:()=>void,
   const phone=location.port==="8139"
   const prompt=channel==="CONFIRM" && phase==="HELP" && !!frame.contact_challenge
   const audio=useRef<HTMLAudioElement>(null)
-  const last=useRef("")
-  const cue=check?"check":escalated?"assist":""
+  const [index,step]=useState(0)
+  const [finished,finish]=useState(false)
+  const cue=check||escalated
+  const incident=cue?frame.run_id+"/"+r?.response_id:""
+  const topic=sequence[index]
+  const caption=topics[topic]
+  const request=useRef(0)
   useEffect(()=>{
     if(!cue && !prompt)return
     const el=panel.current, box=el?.getBoundingClientRect()
@@ -43,46 +58,82 @@ export function ResponsePanel({frame,guide,reading}:{frame:Frame,guide:()=>void,
     }catch{note("Confirmation unverified. Check the current incident and phone before continuing.")}
     finally{answer(false)}
   }
-  function play(){
-    const a=audio.current
-    if(!a || !cue)return
-    setSilent(false)
-    a.src="/audio/"+cue+".wav"
-    a.play().catch(()=>setSilent(true))
+  function halt(){
+    request.current++
+    audio.current?.pause()
+    window.speechSynthesis?.cancel()
   }
-  useEffect(()=>{
-    const key=[frame.run_id,r?.response_id,cue].join("/")
-    if(!cue||muted||reading){audio.current?.pause();return}
-    if(last.current!==key){
-      last.current=key
-      play()
+  function play(i:number){
+    const a=audio.current
+    if(!a || !cue || reading)return
+    halt()
+    const attempt=request.current
+    finish(false);step(i);setSilent(false)
+    const next=()=>{
+      if(request.current!==attempt)return
+      if(i+1<sequence.length)play(i+1)
+      else{finish(true);speak(false)}
     }
-  },[frame.run_id,r?.response_id,cue,muted,reading])
+    a.onended=next
+    a.src="/audio/help-"+sequence[i]+".wav"
+    void a.play().catch(()=>{
+      if(request.current!==attempt)return
+      const synth=window.speechSynthesis
+      const voice=synth?.getVoices().find(v=>v.localService && v.lang.startsWith("en"))
+      if(!voice){setSilent(true);return}
+      const speech=new SpeechSynthesisUtterance(topics[sequence[i]].text)
+      speech.voice=voice
+      speech.onstart=()=>speak(true)
+      speech.onend=next
+      speech.onerror=()=>{if(request.current===attempt)setSilent(true)}
+      synth.speak(speech)
+    })
+  }
+  // CHECK -> NO_REPLY or HELP keeps the same QNX ID. Do not interrupt the guide.
+  useEffect(()=>{
+    if(!incident){step(0);finish(false);setSilent(false);mute(phone);return}
+    if(!reading && !muted)play(0)
+    return ()=>{if(!reading)halt()}
+  },[incident,reading,muted])
+  async function stopAuto(){
+    if(!auto||!frame.contact_challenge||phone)return
+    send(true)
+    try{
+      const res=await fetch("/api/v1/private-test/0/stop",{method:"POST",headers:{"X-SafeCell-Test":frame.contact_challenge}})
+      if(!res.ok)throw Error()
+    }catch{note("Stop unverified. Check the Windows adapter.")}
+    finally{send(false)}
+  }
   async function respond(action:"CHECK_OK"|"HELP"){
     if(!r||pending)return
-    if(action==="HELP" && !window.confirm(channel==="PREPARED"?"Open the help exercise? Confirm any real private call separately on the laptop dashboard.":channel==="ARMED"?
+    if(action==="HELP" && !instant && !window.confirm(channel==="PREPARED"?"Open the help exercise? Confirm any real private call separately on the laptop dashboard.":channel==="ARMED"?
       "Request help and allow one real private call to the preselected volunteer?":
       "Start the local help exercise and voice guide? No call is authorized by this button."))return
     send(true);note("")
     try{
       const res=await fetch("/api/v1/supervised/"+action+"/"+r.generation,
-        {method:"POST",headers:{"X-SafeCell-Response":"exercise"}})
+        {method:"POST",headers:{"X-SafeCell-Response":"exercise","X-SafeCell-Call":instant?"auto":"local"}})
       if(!res.ok)throw Error()
     }catch{note("Request unconfirmed. Check QNX. For a real emergency, use another phone now.")}
     finally{send(false)}
   }
   return <section ref={panel} className={"response-card"+(cue?" active":"")} aria-label="Response exercise">
-    <audio ref={audio} preload="none" onPlaying={()=>speak(true)} onPause={()=>speak(false)} onEnded={()=>speak(false)}/>
+    <audio ref={audio} preload="auto" src="/audio/help-safety.wav" onPlaying={()=>speak(true)} onPause={()=>speak(false)}/>
     <div aria-live="polite"><b>{!r?"Response status unknown":check?"Exercise stopped · Are you injured?":
-      phase==="NO_REPLY"?"No response · Seek help nearby":escalated?"Help requested · Exercise locked":"Response drill"}</b>
+      phase==="NO_REPLY"?"No reply · First aid guide":escalated?"Help requested · Exercise locked":"Response drill"}</b>
       {check&&r&&<strong className="amber"> · {Math.max(0,Math.ceil(((r.deadline??0)-r.ms)/1000))} s</strong>}
       <p>{!r?"QNX unavailable. Use the first aid guide or a phone directly.":channels[channel]}</p>
-      {cue&&<p>QNX incident #{r?.response_id} · {check?"Timeout prompts local assistance only. ":""}No emergency call was made. In a real emergency in Lima, call 106 immediately. If service or credit is unavailable, ask someone nearby to call.</p>}
-      {phase==="NO_REPLY"&&<p>To request a private test, close this check, then select Request help.</p>}
-      {phase==="HELP"&&channel==="DISARMED"&&<p>Help is active locally. No test phone is ready for this incident.</p>}
+      {cue&&<p>QNX incident #{r?.response_id} · Training contact only. For a real emergency in Lima, call SAMU 106 immediately.</p>}
+      {channel==="AUTO_READY" && <p>Private test · No confirmation · {Math.ceil((frame.contact_seconds??0)/60)} min left</p>}
       {silent&&cue&&<p>Voice unavailable or blocked. Read the prompt or replay it.</p>}
       {error&&<p role="alert">{error}</p>}
     </div>
+    {cue && !reading && <div className="response-steps">
+      <strong>{index+1} / {sequence.length} · {caption.title}</strong>
+      <p>{caption.text}</p>
+      <div>{caption.refs.map(id=><a key={id} target="_blank" rel="noreferrer" href={sources[id][1]}>{sources[id][0]}</a>)}</div>
+      <div>{sequence.map((key,i)=><button key={key} aria-pressed={index===i} onClick={()=>{if(muted)mute(false);else play(i)}}>{["Safety","Bleeding","Detached part","Support"][i]}</button>)}</div>
+    </div>}
     {prompt && <div className="call-choice" role="group" aria-label="Private call confirmation">
       <b>{phone?"Confirm on the laptop":"Confirm one private call"} · {frame.contact_seconds} s</b>
       {!phone&&<>
@@ -92,11 +143,12 @@ export function ResponsePanel({frame,guide,reading}:{frame:Frame,guide:()=>void,
     </div>}
     <div className="response-actions">
       {cue && !prompt && <button className="secondary" disabled={pending} onClick={()=>void respond("CHECK_OK")}>{check?"I'm OK":"Close check"}</button>}
-      {!escalated && <button className="primary" disabled={pending||!r||frame.lab_running} onClick={()=>void respond("HELP")}>
-        {channel==="PREPARED"?"Request help · test phone":channel==="ARMED"?"Help + private call":channel==="DRILL_READY"?"Request help · simulation":"Request local help"}</button>}
+      {!escalated && !(auto && check) && <button className="primary" disabled={pending||!r||frame.lab_running} onClick={()=>void respond("HELP")}>
+        {instant?"Call private contact now":channel==="PREPARED"?"Request help · test phone":channel==="ARMED"?"Help + private call":channel==="DRILL_READY"?"Request help · simulation":"Request local help"}</button>}
       {cue&&<><button className="secondary" onClick={guide}>First aid guide</button>
-        {!reading&&<button className="link" onClick={()=>{if(!muted&&!silent&&!audio.current?.paused){mute(true)}else{mute(false);play()}}}>
+        {!reading&&<button className="link" onClick={()=>{if(speaking){mute(true);speak(false)}else if(muted)mute(false);else play(finished?0:index)}}>
           {speaking?"Mute voice":"Replay voice"}</button>}</>}
+      {auto&&!phone&&<button className="secondary" disabled={pending} onClick={()=>void stopAuto()}>Stop auto calls</button>}
     </div>
   </section>
 }

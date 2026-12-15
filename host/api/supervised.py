@@ -28,6 +28,7 @@ def thumbnail(frame):
 
 class Supervised:
     def __init__(self, fusion, operator, lab=None, relink=None):
+        self.manual_call_id = None
         self.relink = relink
         self.restoring = False
         self.lab = lab
@@ -102,7 +103,8 @@ class Supervised:
             role = ws.query_params.get("role", "auto")
             if (not local(ws) or self.restoring or (self.lab and self.lab.running)
                     or channel in self.connected or ws.query_params.get("source") != "camera"
-                    or set(ws.query_params) - {"source", "zone", "role", "band", "predictive"}
+                    or set(ws.query_params) - {"source", "zone", "role", "band", "predictive", "exercise"}
+                    or ws.query_params.get("exercise") not in (None,"workcell")
                     or role not in ("auto", "view")):
                 return await ws.close(code=1008)
             try:
@@ -128,7 +130,9 @@ class Supervised:
                                  pair=self.pair if guarded else None,
                                  peer=self.observe_peer if not guarded else None,
                                  recent_motion=recent_motion if guarded else None,
-                                 record=(lambda row: monitor.observe(channel, row)) if guarded else None)
+                                 record=(lambda row: monitor.observe(channel, {
+                                     **row, "workcell":ws.query_params.get("exercise")=="workcell"
+                                 })) if guarded else None)
             except (WebSocketDisconnect, ValueError, OSError, EOFError, KeyError, RuntimeError,
                     asyncio.TimeoutError, cv2.error):
                 pass
@@ -216,6 +220,14 @@ class Supervised:
                     raise HTTPException(504, "Operator timed out. Inspect QNX before retrying")
                 if code:
                     raise HTTPException(409, "QNX refused the action. Check tracking and the permit")
+                if (action=="HELP" and not is_phone(request) and row.get("response") in ("IDLE","CLOSED")
+                        and request.headers.get("x-safecell-call")=="auto"):
+                    for _ in range(20):
+                        updated=monitor.snapshot()["current"] or {}
+                        if (updated.get("response")=="HELP" and updated["response_id"]>row["id"]):
+                            self.manual_call_id=updated["response_id"]
+                            break
+                        await asyncio.sleep(.05)
                 return {"accepted": action}
             finally:
                 self.pending = False

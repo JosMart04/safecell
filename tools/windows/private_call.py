@@ -1,4 +1,4 @@
-"""One attended, opt-in exercise on an authorized Android USB phone. No emergency routes."""
+"""Private training calls on an authorized Android USB phone. No emergency routes."""
 import argparse
 import hashlib
 import json
@@ -70,7 +70,7 @@ def android(number):
 
 
 def report(run, state, incident=0, **extra):
-    if state not in ("PREPARED", "ARMED", "DRILL_READY", "CONFIRM"):
+    if not extra.get("automatic") and state not in ("PREPARED", "ARMED", "DRILL_READY", "CONFIRM"):
         print(state, flush=True)
     dest = STATE / "private-call.json"
     tmp = dest.with_suffix(".tmp")
@@ -112,17 +112,107 @@ def confirm_private_call(run, incident, baseline, stop):
     return "EXPIRED"
 
 
+def auto_target(frame, run, baseline):
+    """Only a new QNX incident tied to the supervised workcell can dispatch."""
+    row = frame.get("current") or {}
+    if (frame.get("run_id") != run or not frame.get("connected") or frame.get("lab_running")
+            or frame.get("profile") != "SUPERVISED" or frame.get("age_ms",9999) >= 600
+            or (frame.get("controller") or {}).get("origin") != "SIMULATION"
+            or row.get("b") != "LOCKED" or row.get("permit") != 0):
+        return 0
+    incident = row.get("response_id",0)
+    if incident <= baseline:
+        return 0
+    if row.get("response") == "HELP" and frame.get("manual_call_id") == incident:
+        return incident
+    items = frame.get("incidents") or []
+    if row.get("response") not in ("CHECK","HELP") or not items:
+        return 0
+    event = items[0]
+    if (event.get("id") != incident or event.get("session") != row.get("session")
+            or event.get("run_id") != run or event.get("previous_b") != "RUNNING"
+            or event.get("cause") != "ZONE_ENTRY" or event.get("trigger") != "VISION_IPC"
+            or event.get("camera") not in ("laptop","phone") or event.get("workcell") is not True
+            or not 0 <= row["ms"]-event["ms"] < 2000):
+        return 0
+    return incident
+
+
+def automatic(initial, number, seconds=3600):
+    """Pre-authorized private exercise. No user interaction in the incident path."""
+    run = initial["run_id"]
+    baseline = initial["current"]["id"]
+    token = token_hex(16)
+    cancel = STATE/("stop-"+token)
+    deadline = monotonic()+seconds
+    last_attempt = -100.0
+    outcome = ""
+    last_update = -100.0
+    previous = None
+    ready = "AUTO_READY" if number else "AUTO_SIM"
+    def live():
+        return monotonic()<deadline and not cancel.exists()
+    def emit(state, incident):
+        report(run,state,incident,automatic=token,expires=time()+max(0,deadline-monotonic()))
+    try:
+        while live():
+            frame = status()
+            if (frame["run_id"] != run or not frame["connected"]
+                    or frame.get("profile") != "SUPERVISED"
+                    or (frame.get("controller") or {}).get("origin") != "SIMULATION"):
+                break
+            row = frame.get("current") or {}
+            incident = auto_target(frame,run,baseline)
+            if incident and live():
+                recent = monotonic()-last_attempt < 30
+                if recent:
+                    outcome = "COOLDOWN"
+                elif not claim(STATE,run,incident):
+                    outcome = "ALREADY_HANDLED"
+                else:
+                    # Never reuse a positive decision after a close, a run change
+                    # or a lab start, including while the claim was being written.
+                    current = status()
+                    if auto_target(current,run,baseline)!=incident or not live():
+                        outcome = "CANCELLED"
+                    elif not number:
+                        outcome = "SIMULATED"
+                    else:
+                        emit("DIALING",incident)
+                        last_attempt = monotonic()
+                        try:
+                            outcome = android(number)
+                        except (OSError,sp.TimeoutExpired):
+                            outcome = "UNAVAILABLE"
+                baseline = incident
+            active = (outcome and row.get("response_id")==baseline
+                      and row.get("response") in ("CHECK","HELP","NO_REPLY"))
+            state = outcome if active else ("COOLDOWN" if monotonic()-last_attempt<30 else ready)
+            pair = (state,baseline if active else 0)
+            if pair != previous:
+                print(state,flush=True)
+            if pair != previous or monotonic()-last_update >= .5:
+                emit(*pair)
+                previous = pair
+                last_update = monotonic()
+            sleep(.12)
+    finally:
+        report(run,"DISARMED")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--auto",action="store_true",help="Allow immediate real calls to the consenting contact for one hour")
+    mode.add_argument("--auto-drill",action="store_true",help="Exercise automatic decisions without contacting Android")
     mode.add_argument("--prepare", action="store_true", help="Confirm one test call on the local dashboard after HELP")
     mode.add_argument("--arm", action="store_true", help="Allow one real private attempt after explicit confirmation")
     parser.add_argument("--contact", type=int, choices=(1,2,3), default=1)
     args = parser.parse_args()
     number = None
-    if args.prepare and sys.platform != "win32":
+    if (args.auto or args.prepare) and sys.platform != "win32":
         sys.exit("On-screen confirmation requires Windows")
-    if args.arm or args.prepare:
+    if args.arm or args.prepare or args.auto:
         values = contacts((ROOT/"local/.env").read_text(encoding="utf-8-sig"))
         number = values[args.contact-1]
         if args.arm and input(f"Confirm consent, unlocked USB phone and contact {args.contact} ending {number[-2:]}. "
@@ -133,6 +223,12 @@ def main():
     row = initial.get("current") or {}
     if initial.get("profile") != "SUPERVISED" or row.get("response") not in ("CLOSED", "IDLE"):
         raise ValueError("Start from an idle exercise")
+    if initial.get("contact","DISARMED") != "DISARMED":
+        raise ValueError("Another phone adapter is active")
+    if args.auto or args.auto_drill:
+        if row.get("b")!="LOCKED" or row.get("permit")!=0 or initial.get("lab_running"):
+            raise ValueError("Begin with an idle locked simulator")
+        return automatic(initial,number)
     baseline = row["id"]
     stop = monotonic()+(900 if args.prepare else 120)
     while monotonic() < stop:
