@@ -194,6 +194,45 @@ class Automatic(unittest.TestCase):
                 if valid:
                     self.assertIn("COOLDOWN",[c.args[1] for c in report.call_args_list])
 
+    def test_only_the_same_sent_receipt_survives_a_short_telemetry_stall(self):
+        initial=sample("IDLE")
+        initial["current"]["id"]=10
+        sent={**crossing(),"gaps":0}
+        stale={**sent,"current":None,"controller":None,"connected":False,"age_ms":1050}
+        for change, restored in (({}, True), ({"gaps":1}, False), ({"age_ms":600}, False),
+                                 ({"run_id":"other"}, False), ({"lab_running":True}, False),
+                                 ({"current":dict(sent["current"],session=2)}, False),
+                                 ({"current":dict(sent["current"],response_id=18)}, False),
+                                 ({"current":dict(sent["current"],response="CLOSED")}, False)):
+            with (self.subTest(change=change),TemporaryDirectory() as folder,
+                  patch.object(dial,"STATE",Path(folder)),patch.object(dial,"sleep"),
+                  patch.object(dial,"android",return_value="REQUEST_SENT") as android,
+                  patch.object(dial,"report") as report,
+                  patch.object(dial,"status",side_effect=[sent,sent,stale,{**sent,**change},
+                                                         {**sent,"run_id":"end"}])):
+                dial.automatic(initial,"+519"+"0"*8)
+                android.assert_called_once()
+                states=[c.args[1] for c in report.call_args_list]
+                self.assertEqual(states.count("REQUEST_SENT"),2 if restored else 1)
+                self.assertEqual(states[-1],"DISARMED")
+
+    def test_sent_receipt_wait_expires_without_redial(self):
+        initial=sample("IDLE")
+        initial["current"]["id"]=10
+        sent={**crossing(),"gaps":0}
+        stale={**sent,"current":None,"controller":None,"connected":False,"age_ms":1050}
+        now=[0]
+        def tick(_):
+            now[0]+=1
+        with (TemporaryDirectory() as folder,patch.object(dial,"STATE",Path(folder)),
+              patch.object(dial,"monotonic",side_effect=lambda:now[0]),patch.object(dial,"sleep",side_effect=tick),
+              patch.object(dial,"android",return_value="REQUEST_SENT") as android,
+              patch.object(dial,"report") as report,patch.object(dial,"status",side_effect=[sent,sent]+[stale]*5)):
+            dial.automatic(initial,"+519"+"0"*8)
+            android.assert_called_once()
+            self.assertEqual(now[0],4)
+            self.assertEqual(report.call_args.args[1],"DISARMED")
+
     def test_dry_run_never_uses_phone(self):
         initial=sample("IDLE")
         initial["current"]["id"]=10

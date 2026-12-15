@@ -155,6 +155,8 @@ def automatic(initial, number, seconds=3600):
     outcome = ""
     last_update = -100.0
     previous = None
+    sent_context = None
+    resume_before = None
     ready = "AUTO_READY" if number else "AUTO_SIM"
     def live():
         return monotonic()<deadline and not cancel.exists()
@@ -163,11 +165,38 @@ def automatic(initial, number, seconds=3600):
     try:
         while live():
             frame = status()
-            if (frame["run_id"] != run or not frame["connected"]
-                    or frame.get("profile") != "SUPERVISED"
-                    or (frame.get("controller") or {}).get("origin") != "SIMULATION"):
+            if frame["run_id"] != run or frame.get("profile") != "SUPERVISED":
+                print("Exercise changed", flush=True)
+                break
+            # A short dashboard stall after a completed dispatch may hide the
+            # receipt. Wait only for that same receipt, never for a new target.
+            if not frame["connected"]:
+                if (not sent_context or frame.get("current") is not None
+                        or frame.get("controller") is not None or frame.get("lab_running")
+                        or frame.get("gaps") != sent_context[0] or frame.get("age_ms") is None):
+                    print("Telemetry lost", flush=True)
+                    break
+                if resume_before is None:
+                    resume_before = monotonic()+3
+                    print("Waiting for the same call receipt", flush=True)
+                if monotonic() >= resume_before:
+                    print("Receipt recovery expired", flush=True)
+                    break
+                sleep(.12)
+                continue
+            if (frame.get("controller") or {}).get("origin") != "SIMULATION":
+                print("Simulator unavailable", flush=True)
                 break
             row = frame.get("current") or {}
+            context = (frame.get("gaps"), row.get("session"), row.get("response_id"), row.get("response"))
+            if resume_before is not None:
+                if (monotonic() >= resume_before or not live() or context != sent_context
+                        or frame.get("lab_running") or frame.get("age_ms",9999) >= 600
+                        or row.get("b") != "LOCKED" or row.get("permit") != 0):
+                    print("Receipt changed or expired", flush=True)
+                    break
+                resume_before = None
+                previous = None
             incident = auto_target(frame,run,baseline)
             if incident and live():
                 recent = monotonic()-last_attempt < 30
@@ -194,6 +223,7 @@ def automatic(initial, number, seconds=3600):
             active = (outcome and row.get("response_id")==baseline
                       and row.get("response") in ("CHECK","HELP","NO_REPLY"))
             state = outcome if active else ("COOLDOWN" if monotonic()-last_attempt<30 else ready)
+            sent_context = context if state=="REQUEST_SENT" else None
             pair = (state,baseline if active else 0)
             if pair != previous:
                 print(state,flush=True)
