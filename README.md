@@ -275,6 +275,11 @@ H2 integrates the team's QNX isolation, trace and IPC experiments. [Integration 
 
 Physical optical calibration, webcam accuracy, physical ESP32 validation and operator trials remain open. SafeCell is an educational prototype. It must never be used to protect people or operate machinery.
 
+## Team
+
+- Josue Martines · [@JosMart04](https://github.com/JosMart04)
+- Pedro · [@PedroYP](https://github.com/PedroYP)
+
 ## Third-party dependencies and license
 
 The original SafeCell work is available under the [MIT license](LICENSE). [Third-party notices](THIRD_PARTY_NOTICES.md) describe the external build and runtime requirements. Obtain the QNX tools and images directly from QNX under your own license.
