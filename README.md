@@ -278,7 +278,7 @@ Physical optical calibration, webcam accuracy, physical ESP32 validation and ope
 ## Team
 
 - Josue Martines · [@JosMart04](https://github.com/JosMart04)
-- Pedro · [@PedroYP](https://github.com/PedroYP)
+- Pedro Yanyachi · [@PedroYP](https://github.com/PedroYP)
 
 ## Third-party dependencies and license
 
