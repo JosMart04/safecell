@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="710" viewBox="0 0 1120 710" role="img" aria-labelledby="title description">
+<title id="title">SafeCell inert bench electrical interface</title>
+<desc id="description">USB powered ESP32. GPIO25 and GPIO33 each drive a series resistor and indicator LED. GPIO26 and GPIO27 read dry contacts to ground. External power and machinery are excluded.</desc>
+<style>
+text{font-family:Arial,sans-serif;fill:#17324b;font-size:17px}.big{font-size:30px;font-weight:bold}.bold{font-size:18px;font-weight:bold}.muted{fill:#476079}.label{font-weight:bold;fill:#037363}.wire{fill:none;stroke:#235678;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}.node{fill:#235678}.note{fill:#8d3329;font-weight:bold}
+</style>
+<rect width="1120" height="710" fill="#f3f7fa" rx="20"/>
+<text class="big" x="36" y="51">SafeCell  /  ESP32 indicator bench</text>
+<text class="muted" x="36" y="83">Logical nets · Verify the actual board labels · USB power only · No external voltage on inputs</text>
+<rect x="32" y="116" width="1056" height="466" rx="16" fill="white" stroke="#c7d7df"/>
+<rect x="65" y="155" width="280" height="372" fill="#e3f3f1" rx="12"/>
+<text class="bold" x="88" y="190">ESP32 DevKit V1</text>
+<text x="88" y="217">USB data + power</text>
+<text class="muted" x="88" y="241">UART0 · 115200 8N1</text>
+<g text-anchor="end" class="bold">
+<text x="330" y="280">GPIO25 · OUT</text><text x="330" y="340">GPIO26 · IN</text>
+<text x="330" y="404">GPIO27 · IN</text><text x="330" y="467">GPIO33 · OUT</text>
+<text x="330" y="512">GND</text></g>
+<text x="390" y="166" class="label">PERMIT  /  Green LED only while ACTIVE</text>
+<text x="390" y="193" class="muted">R1 and R2 are separate. LED cathodes face GND.</text>
+<g class="wire">
+<path d="M345 274H438l8 -9 12 18 12 -18 12 18 12 -18 8 9H675 M705 274H995 M705 260V288"/>
+<path d="M345 334H535L610 346V334H995 M345 398H535L601 380 M610 398H995"/>
+<path d="M345 461H438l8 -9 12 18 12 -18 12 18 12 -18 8 9H675 M705 461H995 M705 447V475"/>
+<path d="M995 274V506H345"/>
+<path d="M691 250l14 -14m-6 0h6v6M704 252l14 -14m-6 0h6v6 M691 440l14 -14m-6 0h6v6M704 442l14 -14m-6 0h6v6"/>
+</g>
+<path d="M675 260V288L705 274Z" fill="#078069"/><path d="M675 447V475L705 461Z" fill="#bc4639"/>
+<g class="node"><circle cx="535" cy="334" r="5"/><circle cx="610" cy="346" r="5"/><circle cx="535" cy="398" r="5"/><circle cx="610" cy="398" r="5"/><circle cx="995" cy="274" r="5"/><circle cx="995" cy="334" r="5"/><circle cx="995" cy="398" r="5"/><circle cx="995" cy="461" r="5"/><circle cx="345" cy="274" r="5"/><circle cx="345" cy="334" r="5"/><circle cx="345" cy="398" r="5"/><circle cx="345" cy="461" r="5"/><circle cx="345" cy="506" r="5"/></g>
+<text x="414" y="248">R1 · 330 Ω</text><text x="414" y="439">R2 · 330 Ω</text>
+<text x="739" y="262">D1 · Green</text><text x="739" y="449">D2 · Red (optional)</text>
+<text x="525" y="322" class="label">NC stop · Closed at rest</text>
+<text x="628" y="386" class="label">NO photo switch</text>
+<text x="73" y="550" class="muted">Internal pull-ups on both inputs · Switches shown at rest · Common GND for this isolated USB bench</text>
+<text x="50" y="625" class="note">D26 is an input. Remove the legacy D26 relay circuit before connecting USB.</text>
+<text x="50" y="661">D2 is a brief alarm indicator. It cannot supply a buzzer, relay or motor. No braking is implemented.</text>
+</svg>

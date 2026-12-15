@@ -58,12 +58,76 @@ def claim(directory, run, incident):
         return False
 
 
-def android(number):
+PAIR = ROOT/"local/phone-device.sha256"
+
+
+def usb_serial():
+    """One authorized USB device. Do not disclose the identifier to the dashboard."""
+    try:
+        proc = sp.run(["adb","-d","get-serialno"],capture_output=True,timeout=2)
+        value = proc.stdout.strip().decode("ascii")
+        if not proc.returncode and re.fullmatch(r"[A-Za-z0-9_.-]{3,100}",value) and value!="unknown":
+            return value
+    except (OSError,sp.TimeoutExpired,UnicodeError):
+        pass
+    return ""
+
+
+def paired_serial():
+    serial = usb_serial()
+    if serial and hashlib.sha256(serial.encode()).hexdigest()==PAIR.read_text().strip():
+        return serial
+    return ""
+
+
+def camera_tunnel(serial):
+    """Restore the USB camera path without replacing any existing mapping."""
+    try:
+        proc = sp.run(["adb","-s",serial,"reverse","--no-rebind","tcp:8139","tcp:8098"],
+                      capture_output=True,timeout=2)
+        if proc.returncode:
+            routes = sp.run(["adb","-s",serial,"reverse","--list"],capture_output=True,timeout=2)
+            if not any(line.split()[-2:]==[b"tcp:8139",b"tcp:8098"] for line in routes.stdout.splitlines()):
+                print("USB camera tunnel unavailable. Check port 8139.",flush=True)
+    except (OSError,sp.TimeoutExpired):
+        print("USB camera tunnel unavailable.",flush=True)
+
+
+def enroll():
+    contacts((ROOT/"local/.env").read_text(encoding="utf-8-sig"))
+    serial = usb_serial()
+    if not serial:
+        raise ValueError("Connect one authorized USB phone")
+    # Explicit local enrollment is the only way to enable automatic launch.
+    PAIR.write_text(hashlib.sha256(serial.encode()).hexdigest()+"\n",encoding="ascii")
+    print("Paired for supervised demonstrations. No call placed.")
+
+
+def serve_phone(run, number):
+    """Bound to this dashboard process. Only fresh, attended sessions can arm."""
+    failures = 0
+    while failures < 12:
+        try:
+            frame = status()
+            if frame.get("run_id")!=run or frame.get("profile")!="SUPERVISED":
+                return
+            if frame.get("contact","DISARMED")!="DISARMED":
+                return
+            if frame.get("connected") and frame.get("current"):
+                return automatic(frame,number,seconds=None)
+        except (OSError,ValueError):
+            pass
+        failures += 1
+        sleep(1)
+
+
+def android(number, serial=None):
     if not re.fullmatch(r"\+519[0-9]{8}", number):
         raise ValueError("Refusing destination")
     # Send the allowlisted digits over stdin. Never print the phone's activity output.
     command = "am start -W -a android.intent.action.CALL -d tel:" + number + "\n"
-    result = sp.run(["adb", "-d", "shell", "sh"], input=command.encode("ascii"),
+    target = ["-s", serial] if serial else ["-d"]
+    result = sp.run(["adb", *target, "shell", "sh"], input=command.encode("ascii"),
                     stdout=sp.PIPE, stderr=sp.PIPE, timeout=10)
     return ("REQUEST_SENT" if not result.returncode and b"Status: ok" in result.stdout and
             b"Error" not in result.stdout + result.stderr else "UNAVAILABLE")
@@ -150,7 +214,12 @@ def automatic(initial, number, seconds=3600):
     baseline = initial["current"]["id"]
     token = token_hex(16)
     cancel = STATE/("stop-"+token)
-    deadline = monotonic()+seconds
+    persistent = seconds is None
+    deadline = None if persistent else monotonic()+seconds
+    synchronized = not persistent
+    serial = ""
+    next_probe = 0.0
+    last_frame = monotonic()
     last_attempt = -100.0
     outcome = ""
     last_update = -100.0
@@ -159,15 +228,28 @@ def automatic(initial, number, seconds=3600):
     resume_before = None
     ready = "AUTO_READY" if number else "AUTO_SIM"
     def live():
-        return monotonic()<deadline and not cancel.exists()
+        return (persistent or monotonic()<deadline) and not cancel.exists() and (not persistent or PAIR.is_file())
     def emit(state, incident):
-        report(run,state,incident,automatic=token,expires=time()+max(0,deadline-monotonic()))
+        window = {"persistent":True} if persistent else {"expires":time()+max(0,deadline-monotonic())}
+        report(run,state,incident,automatic=token,**window)
     try:
         while live():
-            frame = status()
+            try:
+                frame = status()
+            except (OSError,ValueError):
+                if not persistent or monotonic()-last_frame>12:
+                    break
+                synchronized = False
+                sleep(.35)
+                continue
+            last_frame = monotonic()
             if frame["run_id"] != run or frame.get("profile") != "SUPERVISED":
                 print("Exercise changed", flush=True)
                 break
+            if persistent and not frame["connected"]:
+                synchronized = False
+                sleep(.25)
+                continue
             # A short dashboard stall after a completed dispatch may hide the
             # receipt. Wait only for that same receipt, never for a new target.
             if not frame["connected"]:
@@ -197,7 +279,21 @@ def automatic(initial, number, seconds=3600):
                     break
                 resume_before = None
                 previous = None
-            incident = auto_target(frame,run,baseline)
+            if persistent:
+                if monotonic() >= next_probe:
+                    observed = paired_serial()
+                    if observed and not serial:
+                        camera_tunnel(observed)
+                    serial = observed
+                    next_probe = monotonic()+2
+                if not serial or frame.get("lab_running") or frame.get("age_ms",9999)>=600:
+                    synchronized = False
+                elif (row.get("response") in ("IDLE","CLOSED") and
+                      row.get("b")=="LOCKED" and row.get("permit")==0):
+                    if not synchronized:
+                        baseline = max(baseline,row["id"])
+                    synchronized = True
+            incident = auto_target(frame,run,baseline) if synchronized else 0
             if incident and live():
                 recent = monotonic()-last_attempt < 30
                 if recent:
@@ -207,8 +303,16 @@ def automatic(initial, number, seconds=3600):
                 else:
                     # Never reuse a positive decision after a close, a run change
                     # or a lab start, including while the claim was being written.
-                    current = status()
-                    if auto_target(current,run,baseline)!=incident or not live():
+                    if persistent:
+                        serial = paired_serial()
+                    try:
+                        current = status()
+                    except (OSError,ValueError):
+                        current = {}
+                    if persistent and not serial:
+                        outcome = "UNAVAILABLE"
+                        synchronized = False
+                    elif auto_target(current,run,baseline)!=incident or not live():
                         outcome = "CANCELLED"
                     elif not number:
                         outcome = "SIMULATED"
@@ -216,13 +320,15 @@ def automatic(initial, number, seconds=3600):
                         emit("DIALING",incident)
                         last_attempt = monotonic()
                         try:
-                            outcome = android(number)
+                            outcome = android(number,serial) if persistent else android(number)
                         except (OSError,sp.TimeoutExpired):
                             outcome = "UNAVAILABLE"
                 baseline = incident
             active = (outcome and row.get("response_id")==baseline
                       and row.get("response") in ("CHECK","HELP","NO_REPLY"))
             state = outcome if active else ("COOLDOWN" if monotonic()-last_attempt<30 else ready)
+            if persistent and not synchronized and not active:
+                state = "USB_WAIT" if not serial else "WAIT_CLOSED"
             sent_context = context if state=="REQUEST_SENT" else None
             pair = (state,baseline if active else 0)
             if pair != previous:
@@ -239,21 +345,46 @@ def automatic(initial, number, seconds=3600):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--auto",action="store_true",help="Allow real calls on explicit help or QNX timeout for one hour")
+    mode.add_argument("--pair",action="store_true",help="Remember the connected USB phone for future supervised demos")
+    mode.add_argument("--service",metavar="RUN",help="Watch this supervised dashboard until it exits")
+    mode.add_argument("--auto",action="store_true",help="Start paired private calls for the current dashboard")
     mode.add_argument("--auto-drill",action="store_true",help="Exercise automatic decisions without contacting Android")
     mode.add_argument("--prepare", action="store_true", help="Confirm one test call on the local dashboard after HELP")
     mode.add_argument("--arm", action="store_true", help="Allow one real private attempt after explicit confirmation")
     parser.add_argument("--contact", type=int, choices=(1,2,3), default=1)
     args = parser.parse_args()
     number = None
-    if (args.auto or args.prepare) and sys.platform != "win32":
-        sys.exit("On-screen confirmation requires Windows")
-    if args.arm or args.prepare or args.auto:
+    if (args.auto or args.prepare or args.service or args.pair) and sys.platform != "win32":
+        sys.exit("Private phone pairing and dashboard integration require Windows")
+    if args.pair:
+        return enroll()
+    if args.arm or args.prepare or args.auto or args.service:
         values = contacts((ROOT/"local/.env").read_text(encoding="utf-8-sig"))
         number = values[args.contact-1]
         if args.arm and input(f"Confirm consent, unlocked USB phone and contact {args.contact} ending {number[-2:]}. "
                  "Type ARM to allow one real call for two minutes: ") != "ARM":
             return
+    if args.service or args.auto:
+        if not PAIR.is_file():
+            sys.exit("Run with --pair to enroll the authorized USB phone first.")
+        # Byte-range locks fail on some WSL network shares. Windows owns the
+        # handle and releases it automatically even if the process is killed.
+        import ctypes as ct
+        from ctypes import wintypes as wt
+        kernel = ct.WinDLL("kernel32",use_last_error=True)
+        kernel.CreateMutexW.argtypes = [wt.LPVOID,wt.BOOL,wt.LPCWSTR]
+        kernel.CreateMutexW.restype = wt.HANDLE
+        kernel.CloseHandle.argtypes = [wt.HANDLE]
+        ct.set_last_error(0)
+        owner = kernel.CreateMutexW(None,False,r"Local\SafeCell.PrivatePhone.8098")
+        if not owner:
+            raise OSError("Phone ownership unavailable")
+        try:
+            if ct.get_last_error()==183:
+                sys.exit("Another private phone adapter is running.")
+            return serve_phone(args.service or status()["run_id"],number)
+        finally:
+            kernel.CloseHandle(owner)
     initial = status()
     run = initial["run_id"]
     row = initial.get("current") or {}
@@ -261,7 +392,7 @@ def main():
         raise ValueError("Start from an idle exercise")
     if initial.get("contact","DISARMED") != "DISARMED":
         raise ValueError("Another phone adapter is active")
-    if args.auto or args.auto_drill:
+    if args.auto_drill:
         if row.get("b")!="LOCKED" or row.get("permit")!=0 or initial.get("lab_running"):
             raise ValueError("Begin with an idle locked simulator")
         return automatic(initial,number)

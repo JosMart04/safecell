@@ -1,5 +1,7 @@
 import {lazy, Suspense, useEffect, useRef, useState} from "react"
-import {ZoneEditor, NumericZone, Torch, readZone, zoneKey} from "./ZoneEditor"
+import {IncidentMedia} from "./IncidentMedia"
+import {responseKey} from "./responseEffects"
+import {ZoneEditor, NumericZone, readZone, zoneKey} from "./ZoneEditor"
 import type {Frame} from "./data"
 import {Supervision} from "./Supervision"
 const Table=lazy(()=>import("./Table"))
@@ -167,6 +169,7 @@ export function Preview({expanded,guard}:{expanded:boolean,guard?:Frame}) {
     catch{note("Zone applied for this session only.")}
   }
   const [devices,list]=useState<MediaDeviceInfo[]>([])
+  const response=responseKey(guard)
   const [sound,enableSound]=useState(false)
   const audio=useRef<AudioContext|null>(null)
   const [latency,measure]=useState(0)
@@ -189,7 +192,7 @@ export function Preview({expanded,guard}:{expanded:boolean,guard?:Frame}) {
     announce(entry?"Zone entry":"Hand near zone")
   },[stream,data?.vision])
   useEffect(()=>{
-    if(!stream || !sound || !data || audio.current?.state!=="running")return
+    if(response || !stream || !sound || !data || audio.current?.state!=="running")return
     const entry=data.vision==="ZONE ENTRY"
     if(!entry && data.vision!=="PROXIMITY WARNING" && (!data.pattern || data.pattern==="NONE"))return
     const at=performance.now()
@@ -197,7 +200,7 @@ export function Preview({expanded,guard}:{expanded:boolean,guard?:Frame}) {
       tone(audio.current,entry)
       lastTone.current={at,entry}
     }
-  },[stream,data,sound])
+  },[stream,data,sound,response])
   const [tuning,edit]=useState(false)
   useEffect(()=>{
     if(!stream)return
@@ -371,7 +374,7 @@ export function Preview({expanded,guard}:{expanded:boolean,guard?:Frame}) {
         onClick={()=>sound?enableSound(false):soundOn()}>{sound?<Volume2/>:<VolumeX/>}{sound?"Mute":"Sound"}</button>}
       {!mini && <button className="secondary" onClick={()=>{adjust([...zone,stream?band:55]);save([]);setDraw(false);edit(!tuning)}}><Focus/>{tuning?"Close editor":"Zone"}</button>}
     </div>}
-    {phone && stream && !mini && <Torch key={stream.id} stream={stream}/>}
+    {guard && <IncidentMedia frame={guard} stream={stream} phone={phone}/>}
     {owner && !mini && <label className="predict-mode"><input type="checkbox" checked={predictive}
       disabled={guard?.current?.b!=="LOCKED"} onChange={e=>prevent(e.target.checked)}/>
       Predictive stop · simulator only</label>}
@@ -394,7 +397,7 @@ export function Preview({expanded,guard}:{expanded:boolean,guard?:Frame}) {
     </div>}
     {!mini && <p className="hint">{idle?"OpenCV Zoo example · Advisory only. No camera or audio capture.":stream?
       <>{zone.join()===baseZone.join()?"Default":"Custom"} zone · {band} px warning band · {latency && data?latency+" ms round trip":"Waiting for results"}<br/>
-      {guarded && !observer?"Changing the zone or camera interrupts supervision.":"Advisory only."} No detection does not mean clear. No recording.</>:
+      {guarded && !observer?"Changing the zone or camera interrupts supervision.":"Advisory only."} No detection does not mean clear.</>:
       <><a href="https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/palm_detection_mediapipe" target="_blank" rel="noreferrer">OpenCV Zoo · Apache 2.0</a> · Prerecorded annotations. Mint landmarks are local. Camera and sounds are off.</>}</p>}
   </aside>
   {guard && !phone && expanded && <PhoneView primary={guard.primary_camera}/>}

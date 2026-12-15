@@ -237,16 +237,17 @@ def contact_state(frame):
             return "DISARMED", None, 0
         if data.get("automatic"):
             token = data["automatic"]
-            remaining = data["expires"]-now
+            persistent = data.get("persistent") is True
+            remaining = 0 if persistent else data["expires"]-now
             row = frame.get("current") or {}
             matching = (row.get("response") in ("CHECK","HELP","NO_REPLY")
                         and data["incident"] == row.get("response_id"))
-            waiting = state in ("AUTO_READY","AUTO_SIM","COOLDOWN") and not data["incident"]
-            if (isinstance(token,str) and re.fullmatch("[0-9a-f]{32}",token) and 0<remaining<=3601
+            waiting = state in ("AUTO_READY","AUTO_SIM","COOLDOWN","USB_WAIT","WAIT_CLOSED") and not data["incident"]
+            if (isinstance(token,str) and re.fullmatch("[0-9a-f]{32}",token) and (persistent or 0<remaining<=3601)
                     and elapsed < (12 if state=="DIALING" else 2)
                     and (waiting or (matching and state in ("DIALING","REQUEST_SENT","SIMULATED","UNAVAILABLE",
                                                            "ALREADY_HANDLED","COOLDOWN","CANCELLED")))):
-                return state,token,max(1,int(remaining+.999))
+                return state,token,0 if persistent else max(1,int(remaining+.999))
             return "DISARMED",None,0
         if state in ("PREPARED", "ARMED", "DRILL_READY") and elapsed < 2:
             return state, None, 0
@@ -404,18 +405,34 @@ def consume(stream, monitor):
         monitor.ingest({"error": "DISCONNECTED"})
 
 
+def launch_phone(run):
+    """Opt-in only. WSL interop starts the adapter as the current Windows user."""
+    if os.getenv("SC_PHONE")=="off" or not Path("local/phone-device.sha256").is_file():
+        return
+    try:
+        script = subprocess.check_output(["wslpath","-w",str(Path("tools/windows/private_call.py").resolve())],
+                                         text=True,timeout=3).strip()
+        # No phone, contact or key is sent through the process command line.
+        return subprocess.Popen(["python.exe","-B",script,"--service",run],stdin=subprocess.DEVNULL)
+    except (OSError,subprocess.SubprocessError):
+        print("Private phone unavailable. Check WSL interop or run the Windows adapter manually.",flush=True)
+
+
 def serve(cmd, observer, board=None, guard=None):
     monitor = Monitor(board, guard is not None)
     port = int(os.getenv("SC_DASHBOARD_PORT", "8088"))
     app = application(monitor, observer=observer, guard=guard)
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True) as client:
         Thread(target=consume, args=(client.stdout, monitor), daemon=True).start()
+        phone = launch_phone(monitor.run) if guard and port==8098 else None
         try:
             print(f"SafeCell simulation  http://127.0.0.1:{port}/", flush=True)
             uvicorn.run(app, host="127.0.0.1", port=port, access_log=False, proxy_headers=False,
                         lifespan="off", ws_max_size=1300000, ws_max_queue=1,
                         ws_per_message_deflate=False)
         finally:
+            if phone is not None and phone.poll() is None:
+                phone.terminate()
             client.terminate()
             try:
                 client.wait(timeout=4)

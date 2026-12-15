@@ -1,0 +1,15 @@
+case,fixture,precondition,stimulus,expected,observed,evidence,verdict
+B0,unpowered,USB detached,continuity and polarity inspection,no supply shorts and contacts verified,,,NOT RUN
+B1,standard,USB only,poll-only preflight,STOPPED and output zero,,,NOT RUN
+B2,indicators,stop loop closed,poll-only preflight,DISABLED and both lights off,,,NOT RUN
+B3,indicators,permit zero,press photo switch then release,photo 1 then 0 and no start,,,NOT RUN
+R1,indicators,manual start,observe 60 s,green steady and zero expiries,,,NOT RUN
+R2a,indicators,ACTIVE,operator stop,green off and optional red pulse,,,NOT RUN
+R2b,indicators,ACTIVE,open NC stop,green off and STOPPED and no automatic restart,,,NOT RUN
+R3,indicators,ACTIVE,pause guest,local expiry and green stays off after resume,,,NOT RUN
+R4,indicators,ACTIVE,freeze adapter,local expiry and manual recovery required,,,NOT RUN
+R5,indicators,ACTIVE,stop supervisor,green off and cold restart required,,,NOT RUN
+R6,indicators,ACTIVE,board reset,new boot and green stays off,,,NOT RUN
+R7,indicators,ACTIVE,disconnect USB,both indicators unpowered and no relight on reconnection,,,NOT RUN
+B4,indicators,LOCKED,open and restore stop wire,stop latched and separate recovery required,,,NOT RUN
+B5,indicators,permit zero,three power cycles,no green flashes and no automatic start,,,NOT RUN

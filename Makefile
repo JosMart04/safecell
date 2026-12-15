@@ -155,6 +155,9 @@ prepare-h4:
 
 .PHONY: dashboard-h4
 .PHONY: dashboard-supervised verify-supervised verify-dual
+ifneq ($(wildcard local/phone-device.sha256),)
+dashboard-supervised: export SC_DASHBOARD_PORT ?= 8098
+endif
 dashboard-supervised: native web-build $(SIM) $(NATIVE)/sc-link
 	.venv/bin/python tools/qnx/controller.py --serve --supervised
 
@@ -200,6 +203,7 @@ firmware-led:
 	@rm -f build/esp32-led/sdkconfig
 	printf 'CONFIG_SC_LED_BENCH=y\nCONFIG_SC_MAX_REPLY_MS=%s\nCONFIG_SC_LEASE_MS=%s\n' \
 		"$(SC_REPLY_MS)" "$(SC_LEASE_MS)" > build/esp32-led/led.defaults
+	@test "$(SC_ALARM)" != 1 || printf 'CONFIG_SC_ALARM_BENCH=y\n' >> build/esp32-led/led.defaults
 	idf.py $(LED_IDF) build
 
 LED_IDF = -C firmware/esp32 -B "$(CURDIR)/build/esp32-led" -D SDKCONFIG="$(CURDIR)/build/esp32-led/sdkconfig" \
@@ -218,3 +222,10 @@ flash-esp32:
 .PHONY: rehearse-esp32
 rehearse-esp32: native web-build $(SIM) $(NATIVE)/sc-link
 	.venv/bin/python -m tests.controller.rehearsal
+
+.PHONY: test-media-browser
+test-media-browser:
+	mkdir -p build/media-check
+	web/node_modules/.bin/esbuild web/tests/incident.tsx --resolve-extensions=.ts,.tsx,.js,.json --bundle --jsx=automatic --outfile=build/media-check/test.js
+	cp web/tests/incident.html build/media-check/index.html
+	python3 -m http.server 8196 --bind 127.0.0.1 --directory build/media-check

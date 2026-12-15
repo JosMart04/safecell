@@ -1,5 +1,7 @@
 # ESP32 LED bench
 
+Start with the [hardware contract, schematic and acceptance record](hardware-handoff.md).
+
 This guide moves the [controller exercise](controller.md) from the simulator to an ESP32 DevKit V1 on a desk. The standard LED exercise uses one indicator LED. The JQ24-35H440A motor, any relay, mains power and cutting tools stay disconnected. Motor and relay stages need the team's separate review of supply, relay rating, independent cutoff and power-loss state. SafeCell is an educational prototype. It must never be used to protect people or operate machinery.
 
 The whole procedure can be rehearsed without a board. `make test-serial` runs the serial relay, preflight and wire codec against the C board core behind a pseudo-terminal. With the dashboard stopped, `make rehearse-esp32` boots the enforcing guest in manual mode and plays R1–R7 below through QNX against the same pseudo-terminal board, checking that nothing relights before reset and start. Run it once before connecting hardware.
@@ -8,7 +10,7 @@ The whole procedure can be rehearsed without a board. `make test-serial` runs th
 
 GPIO26 remains a stop input. A standalone sketch that drives D26 is incompatible with this protocol. Do not connect the older D26 relay circuit or send protocol bytes to that sketch. ASCII digits in unrelated packets may be interpreted as commands. The separate CONFIG_SC_ALARM_BENCH flag is off by default and depends on the LED bench. It reserves GPIO33 as an active-high **logic indication** for an independently reviewed low-voltage buffer. Never drive a load directly from a GPIO. No motor or relay control is implemented.
 
-The shared controller emits a 1.5 s indication on a normal transition out of ACTIVE, including lease expiry, revoke and local stop. Boot stays silent. Re-entering ACTIVE clears it. Loss of power or a watchdog reset can silence it. This signal cannot certify a physical stop. Firmware was compiled with the optional feature and disabled timing values. This is not a hardware test. The real board profile remains separate from the supervised simulator.
+The shared controller emits a 1.5 s indication on a normal transition out of ACTIVE, including lease expiry, revoke and local stop. Boot stays silent. Re-entering ACTIVE clears it. Loss of power or a watchdog reset can silence it. This signal cannot certify a physical stop. The latest optional indicator build was compiled with the example timing values. Use `make firmware-led SC_REPLY_MS=150 SC_LEASE_MS=250 SC_ALARM=1` for that compile check. Verify the final sdkconfig before any hardware session. This is not a hardware test. The real board profile remains separate from the supervised simulator.
 
 ## 1 · Wiring
 

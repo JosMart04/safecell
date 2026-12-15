@@ -17,13 +17,15 @@ SafeCell is a workshop training demonstrator for the QNX Global Hackathon 2026, 
 | QNX OS 8.0 | Run `sc-fusion --guard`, enforce IPC permissions, evaluate deadlines with monotonic timer pulses and authorize each board sample through policy B. |
 | ESP32 simulator outside QEMU | Apply correlated grants and revocations, expire its own lease and report the logical output independently. |
 
-The supervised profile is **simulator only**. No physical board, relay or motor is required. Camera video stays on the host. The training overlay measures projected overlap in pixels and cannot establish a physical stopping distance.
+The supervised profile is **simulator only**. No physical board, relay or motor is required. The phone view streams over the local USB tunnel. Optional incident clips stay on each recording device. The training overlay measures projected overlap in pixels and cannot establish a physical stopping distance.
 
 ## Prevention and response exercise
 
 Use the [inert bench walkthrough](docs/preventive-demo.md) for camera-specific zone editing, signed USB mouse calibration, and two experimental reach patterns. [The evidence map](docs/prevention-traceability.md) connects the documented incidents to the code, controls and limitations. [The response exercise](docs/response-drill.md) explains the QNX deadline, offline guidance and optional attended private phone test. The public build requires no speech API key.
 
 A supervised red crossing from RUNNING starts the spoken guide immediately. In the [opt-in automatic exercise](docs/response-drill.md#automatic-exercise), Windows requests a real call to the consenting private contact only on **Yes, call now** or the QNX **NO_REPLY** event after ten seconds. **I'm OK** cancels the pending call. The simulation-only adapter exercises this flow without a phone. No emergency service is dialed automatically.
+
+Read the [implementation handoff](docs/implementation-handoff.md) for paired USB operation, local clips, narration and the response UI. The [hardware handoff](docs/hardware-handoff.md) includes an electrical diagram and bench acceptance checklist. For automated camera tests on a paired installation, start the server with `SC_PHONE=off` and verify DISARMED.
 
 ## Project milestones
 
@@ -137,7 +139,7 @@ make dashboard
 
 Open [127.0.0.1:8088](http://127.0.0.1:8088/). Wait for **Frozen capture**, then choose **Fault lab → Frozen capture → Review capture**. The cursor starts at the lock. Step from **Last renewal** to **Lock**, **New sample**, **Reset** and **Restart**. Try **Total silence** to compare the decisions when both sources pause. The scripted operator sends separate commands in QNX. Browser playback never controls the supervisor.
 
-**Workcell** opens on a prerecorded OpenCV Zoo example. The independent side view shows a scripted approach, reversal, frozen capture, lost visibility and recovery. **Enable camera** requests video only and enables projected alerts and local warning tones. **Zone** adjusts the active rectangle. Keep the camera off for a fully hardware-free run. **First aid → Start practice drill** is a local exercise with citations and optional spoken prompts. The app cannot dispatch help.
+**Workcell** opens on a prerecorded OpenCV Zoo example. The independent side view shows a scripted approach, reversal, frozen capture, lost visibility and recovery. **Enable camera** requests video only and enables projected alerts and local warning tones. **Zone** adjusts the active rectangle. Keep the camera off for a fully hardware-free run. **First aid → Start practice drill** is a local exercise with citations and optional spoken prompts. The standalone guide cannot contact emergency services.
 
 To include the H4 controller, stop the previous dashboard and run the following after H2 setup and vision installation.
 

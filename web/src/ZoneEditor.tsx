@@ -85,16 +85,3 @@ export function NumericZone({value,change,band}:{band:boolean,value:number[],cha
     </label>
   })}</div>
 }
-
-export function Torch({stream}:{stream:MediaStream}) {
-  const [on,set]=useState(false),[failed,fail]=useState(false)
-  const track=stream.getVideoTracks()[0]
-  const caps=track.getCapabilities?.() as {torch?:boolean}|undefined
-  if(!caps?.torch || failed)return <p className="hint">Torch unavailable · Use ambient lighting.</p>
-  return <button className="secondary" aria-pressed={on} onClick={async()=>{
-    try{
-      await track.applyConstraints({advanced:[{torch:!on} as MediaTrackConstraintSet]})
-      set(!on)
-    }catch{fail(true)}
-  }}>Torch {on?"on":"off"}</button>
-}

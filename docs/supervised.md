@@ -1,6 +1,6 @@
 # Supervised camera demonstration
 
-This is an opt-in exercise with a simulated ESP32. A dedicated QNX image supports simultaneous laptop and USB phone views. One camera at a time supervises the permit. Physical serial devices and the scripted board exercise are excluded. The browser starts with video off. Keep the practice area free of machinery.
+This is an opt-in exercise with a simulated ESP32. A dedicated QNX image supports simultaneous laptop and USB phone views. One camera at a time supervises the permit. Physical serial devices and the scripted board exercise are excluded. The browser starts with video off. See [paired phone operation and optional local clips](response-drill.md#automatic-exercise). Launch with `SC_PHONE=off` for automated exercises. Keep the practice area free of machinery.
 
 ## Run and verify
 
@@ -39,7 +39,7 @@ The host sets a bounded OpenCV worker count before serving requests. Set `SC_VIS
 
 The incident detail joins camera facts by QNX stream and capture ID within the current run. These are stream labels, not proof of a live scene. A camera input can also be a file-fed test. The vision cursor in a native record is a prior QNX time bound. It is not a camera clock. `trigger` identifies the actual supervisor path, including timer checks, incoming IPC and disconnect pulses. The simulator reports its accepted sequence and logical state separately. An ACK attaches only to an accepted sample with the same session and sequence. A later local expiry is distinct from accepting a revoke. An unmatched row stays unknown. Serial relay output has no simulated ACK history.
 
-The browser scrubs the recorded rows and reconstructs the landmarks without storing pixels. You can step from lock to the first matched output-off sample and then to manual recovery. Rows outside the five-second post-roll are counted when recovery actions are appended. JSONL stores a keyed map of observations in the incident header. CSV includes the frame key, channel, trend, projected time and matched controller columns. History is bounded, in memory, and cleared on restart. H2's independent recomputation test remains separate.
+The incident export contains metadata and landmarks. Optional silent clips are separate local downloads on each device. You can step from lock to the first matched output-off sample and then to manual recovery. Rows outside the five-second post-roll are counted when recovery actions are appended. JSONL stores a keyed map of observations in the incident header. CSV includes the frame key, channel, trend, projected time and matched controller columns. History is bounded, in memory, and cleared on restart. H2's independent recomputation test remains separate.
 
 ## Boundaries and failure behavior
 
