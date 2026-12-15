@@ -14,6 +14,7 @@ export type Row = {
   denied: number, ticks: number, event: string, event_seq: number, capture: number
 }
 export type Incident = {
+  previous_b?:string
   camera:string|null, trigger:string, origin:string, controller_origin:string, omitted:number, profile:string,
   id: number, ms: number, session: number, name: string, cause: string, first: string,
   gaps: number, recovered: boolean, run_id: string
@@ -25,7 +26,7 @@ export type Detail = Incident & {rows: Row[], observations:Record<string,{
 }>}
 export type Point = [number, number | null, number | null]
 export type Frame = {
-  contact?:string
+  contact?:string, contact_challenge?:string|null, contact_seconds?:number
   pattern?:string|null
   lab_running?:boolean
   timeline?:Pick<Row,"ms"|"id"|"trigger"|"event"|"a"|"b"|"reason"|"permit"|"vision">[]

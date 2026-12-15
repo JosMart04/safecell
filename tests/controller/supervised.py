@@ -156,6 +156,14 @@ def verify():
         action("RESET", row, "wrong owner", 403)
         action("ESTOP", row, camera.owner, 400)
         refused(STREAM)
+        # A tracked entry from READY locks without suggesting an injury.
+        action("RESET", row, camera.owner)
+        wait(lambda r,b: r["b"]=="READY" and not r["permit"])
+        camera.view = "entry"
+        early = stopped("ZONE_ENTRY")
+        assert early["response"] in ("IDLE","CLOSED")
+        assert get()["incidents"][0]["previous_b"] == "READY"
+        print("PASS  Red crossing from READY locks without an injury check")
         camera.arm()
         print("PASS  Exclusive owner, manual RESET / START, stale action refused, simulated output ON")
         camera.view = "near"
@@ -163,6 +171,8 @@ def verify():
         camera.view = "entry"
         row = stopped("ZONE_ENTRY")
         assert row["response"] == "CHECK" and row["deadline"] > row["ms"]
+        assert get()["incidents"][0]["previous_b"] == "RUNNING"
+        print("PASS  Red crossing from RUNNING opens an automatic injury check")
         assert row["a"] == "RUNNING" and row["vision"] == "ENTRY"
         assert camera.last["vision"] == "ZONE ENTRY"
         action("RESET", row, camera.owner, 409)

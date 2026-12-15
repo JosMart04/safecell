@@ -5,13 +5,14 @@ import csv
 from io import StringIO
 import json
 import os
+import re
 from secrets import token_hex
 import subprocess
 from threading import Lock, Thread
 from time import monotonic, time
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -122,7 +123,7 @@ class Monitor:
                 self.incidents.appendleft({
                     "id": event["id"], "ms": ms, "first": event["first"],
                     "session": event["session"], "limit": event["limit"], "gaps": self.gaps,
-                    "cause": event["event"], "recovered": False,
+                    "cause": event["event"], "recovered": False, "previous_b": prev["b"],
                     "name": incident_name(event, self.events),
                     "trigger": event.get("trigger", event["event"]),
                     "omitted": 0,
@@ -222,22 +223,59 @@ class Monitor:
         raise HTTPException(404, "Capture unavailable or expired")
 
 
-def call_state(frame):
-    """Receive only an expiring outcome. No contacts or commands enter the API."""
+CALL_FOLDER = Path("build/h4")
+
+
+def contact_state(frame):
+    """Short-lived phone status. No phone number or name crosses this boundary."""
     try:
-        data = json.loads(Path("build/h4/private-call.json").read_text())
-        elapsed = time() - data["time"]
+        data = json.loads((CALL_FOLDER/"private-call.json").read_text())
+        now = time()
+        elapsed = now - data["time"]
         state = data["state"]
-        if frame["run_id"] == data["run"] and frame["connected"]:
-            if state in ("PREPARED", "ARMED", "DRILL_READY") and 0 <= elapsed < 2:
-                return state
-            if (state in ("REQUEST_SENT", "SIMULATED", "UNAVAILABLE", "CONFIRM", "CANCELLED") and 0 <= elapsed < (45 if state=="CONFIRM" else 300)
-                    and frame["current"]["response"] == "HELP"
-                    and data["incident"] == frame["current"]["response_id"]):
-                return state
+        if frame["run_id"] != data["run"] or not frame["connected"] or elapsed < 0:
+            return "DISARMED", None, 0
+        if state in ("PREPARED", "ARMED", "DRILL_READY") and elapsed < 2:
+            return state, None, 0
+        row = frame.get("current") or {}
+        if row.get("response") == "HELP" and data["incident"] == row["response_id"]:
+            if state == "CONFIRM":
+                challenge = data["challenge"]
+                remaining = data["expires"] - now
+                if (isinstance(challenge,str) and re.fullmatch("[0-9a-f]{32}",challenge)
+                        and 0 < remaining <= 45 and elapsed < 2):
+                    return state, challenge, max(1,int(remaining+.999))
+                return "EXPIRED", None, 0
+            if state in ("REQUEST_SENT","SIMULATED","UNAVAILABLE","CANCELLED","EXPIRED","DIALING") and elapsed < 300:
+                return state, None, 0
     except (ValueError, KeyError, TypeError, OSError):
         pass
-    return "DISARMED"
+    return "DISARMED", None, 0
+
+
+def call_state(frame):
+    return contact_state(frame)[0]
+
+
+def record_choice(frame, incident, challenge, choice):
+    """One decision per incident-bound prompt on the local laptop."""
+    row = frame.get("current") or {}
+    state, active, _ = contact_state(frame)
+    if (state != "CONFIRM" or not active or active != challenge or choice not in ("approve", "cancel")
+            or frame.get("lab_running") or frame.get("age_ms",9999) >= 600
+            or frame.get("profile") != "SUPERVISED" or row.get("response_id") != incident
+            or (frame.get("controller") or {}).get("origin") != "SIMULATION"
+            or row.get("b") != "LOCKED" or row.get("permit") != 0):
+        raise HTTPException(409, "The private call prompt changed or expired")
+    # Exclusive creation also rejects a second tab or a delayed double click.
+    try:
+        with (CALL_FOLDER/("choice-"+active)).open("x",encoding="ascii") as out:
+            out.write(choice)
+    except FileExistsError as exc:
+        raise HTTPException(409, "This choice was already recorded") from exc
+    except OSError as exc:
+        raise HTTPException(503, "Cannot deliver the choice") from exc
+    return {"accepted":True}
 
 
 def application(monitor, static=True, observer=None, guard=None):
@@ -247,8 +285,20 @@ def application(monitor, static=True, observer=None, guard=None):
     def live_frame():
         lab = getattr(guard, "lab", None)
         frame = monitor.snapshot()
-        return {**frame, "contact": call_state(frame) if guard else "DISARMED", "primary_camera": guard.primary if guard else None,
+        contact,challenge,seconds = contact_state(frame) if guard else ("DISARMED", None, 0)
+        return {**frame, "contact": contact, "contact_challenge": challenge, "contact_seconds": seconds,
+                "primary_camera": guard.primary if guard else None,
                 "lab_running": bool(lab and lab.running)}
+
+    if guard:
+        @app.post(API + "/private-test/{incident}/{choice}")
+        async def private_choice(incident: int, choice: str, request: Request):
+            host = request.headers.get("host","")
+            if (host not in ("127.0.0.1:8098","localhost:8098")
+                    or request.headers.get("origin") != "http://" + host
+                    or not request.headers.get("x-safecell-test")):
+                raise HTTPException(403, "Confirm from the local laptop")
+            return record_choice(live_frame(), incident, request.headers["x-safecell-test"], choice)
 
     @app.get(API + "/status")
     def status():

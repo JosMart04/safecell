@@ -322,3 +322,10 @@ kbd {font:600 11px monospace;padding:2px 6px;border:1px solid #4a5a68;border-bot
   .supervised:has(.zone-edit) .phone-view {grid-column:1/-1}
 }
 .gate-list {display:flex;flex-wrap:wrap;gap:6px 14px;margin:13px 0;font-size:12px;line-height:1.5}
+.call-choice {display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:10px;background:#181d25;border:1px solid #f1a27e;border-radius:8px}
+.call-choice b {flex-basis:100%;font-size:14px}
+.call-choice button {min-height:42px}
+.drill-reason,.drill-step {margin-top:10px;font-size:13px;line-height:1.45;padding:9px 11px;background:#0d151d;border-radius:7px}
+.drill-step {font-weight:650;text-align:center}
+.drill-reason {color:#ffcca0;border-left:3px solid var(--amber)}
+.response-card.active:has(.call-choice) {max-height:calc(100dvh - 124px);overflow:auto}

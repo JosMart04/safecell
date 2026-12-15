@@ -29,6 +29,11 @@ export function Supervision({frame, owner, camera, result}:{
     finally{send("")}
   }
   const risk:Record<string,string>={PAUSED_REACH:"Feed paused while the hand kept approaching",REVERSAL_REACH:"Rapid feed reversal while the hand kept approaching"}
+  const incident=frame.incidents?.[0]
+  const earlyEntry=r?.first==="ZONE_ENTRY" && incident?.previous_b==="READY" && incident.session===r.session
+  const why=earlyEntry?"Red crossed before Start. The session was READY. No injury check opened.":
+    r?.first==="VISION_LOST"?"Tracking expired before a confirmed crossing. Keep the full hand visible and move more slowly.":
+    r?.first && risk[r.first]?"Preventive stop before entry. For the injury drill, disable predictive stop while locked.":""
   const reason=r?.first && risk[r.first]?risk[r.first]:r?.first==="ZONE_ENTRY"?"Hand entered the red zone":
     r?.first==="VISION_LOST"?"Hand tracking was lost":r?.reason.replaceAll("_"," ")
   const step=!r || !board?"Waiting for QNX and the ESP32 simulator.":
@@ -41,10 +46,10 @@ export function Supervision({frame, owner, camera, result}:{
     camera && result?.state==="ADVISORY"?"This camera is advisory. Select Use for supervision to take control.":
     !camera?"Enable the camera and show an open hand outside both the red and yellow areas.":
     !owner?"Connecting to the camera stream…":
-    running?"Move your hand into the red box. Watch the QNX permit and the simulated output.":
+    running?"Injury drill active. Keep your hand in view and slowly cross the virtual red area.":
     !tracked?r.vision==="ENTRY"||r.vision==="WARNING"?"Move both hands out of red and yellow. Keep a hand visible.":
       "Show a hand outside the yellow band. Wait for HAND TRACKED on the supervising camera.":
-    ready?"Reset accepted. Select Start while your hand stays in view.":
+    ready?"Reset accepted. Press Start and wait for RUNNING before crossing.":
     "Hand tracked. Select Reset, then Start. Keep your hand in view."
   async function operate(action:"RESET"|"START"){
     if(!canAct || !r)return
@@ -66,6 +71,7 @@ export function Supervision({frame, owner, camera, result}:{
         <div className="permit"><small>QNX PERMIT</small><strong>{r?.permit??"—"}</strong></div>
       </div>
       {r?.b==="LOCKED" && r.reason!=="BOOT" && <p role="alert" className="guard-cause">First cause · {reason}</p>}
+      {!check && r?.b==="LOCKED" && why && <p className="drill-reason">{why}</p>}
       <p className="explain" aria-live="polite">{step}</p>
       {retired && location.port!=="8139" && <button className="secondary" disabled={!canRestore} onClick={()=>void restore()}>
         {sending==="LINK"?"Verifying new session…":"Reconnect simulator"}</button>}
@@ -76,6 +82,9 @@ export function Supervision({frame, owner, camera, result}:{
       <div className="guard-actions">
         <button className="primary" disabled={!canAct || r?.b!=="LOCKED"} onClick={()=>void operate("RESET")}><RotateCcw/>{sending==="RESET"?"Resetting…":"Reset"}</button>
         <button className="primary" disabled={!canAct || !ready} onClick={()=>void operate("START")}><Play/>{sending==="START"?"Starting…":"Start"}</button>
+      </div>
+      <div className={"drill-step "+(running?"mint":"amber")} role="status">
+        {check?"Response open · Finish above":running?"3 / 3 · RUNNING · Entry check enabled":ready?"2 / 3 · Press Start · Wait for RUNNING":"1 / 3 · Reset with a hand in view"}
       </div>
       {error && <p className="amber" role="alert">{error}</p>}
     </section>
