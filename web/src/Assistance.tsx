@@ -29,7 +29,7 @@ export function Assistance() {
       const synth=window.speechSynthesis
       const local=synth?.getVoices().find(v=>v.localService && v.lang.startsWith("en"))
       if(!local){note("Voice unavailable. Read the steps on screen.");return}
-      const utterance=new SpeechSynthesisUtterance((kind==="drill"?"Practice only. No call was made. ":"")+guide[key].text)
+      const utterance=new SpeechSynthesisUtterance((kind==="drill"?"Practice only. No emergency call was made. ":"")+guide[key].text)
       utterance.voice=local
       synth.speak(utterance)
     })
@@ -55,7 +55,7 @@ export function Assistance() {
       <button className="secondary" onClick={()=>select("safety","drill")}>Start practice drill · No call</button>
       <p>Voice starts after confirmation. The steps are fixed and source-linked. The local search only suggests topics.</p>
     </div>:<>
-      {mode==="drill"?<div className="drill">PRACTICE ONLY · No call placed. Rehearse asking a helper to call 106.</div>:
+      {mode==="drill"?<div className="drill">PRACTICE ONLY · No emergency call placed. Rehearse asking a helper to call 106.</div>:
       <div className="dial"><a className="real" href="tel:106"><Phone/>Open dialer for 106</a>
         <p>Confirm on a phone. This page cannot place or verify a call. If the dialer fails, dial 106 manually.</p></div>}
       <div className="aidstep" aria-live="polite">

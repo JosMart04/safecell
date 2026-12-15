@@ -69,8 +69,25 @@ def attach_bench(app, command, detector, guest, key_file=KEY, *, mouse_only=Fals
 
     latest, updated, stats, clients = {}, {}, {}, {}
 
+    mount = {"axis": 1, "microns": 250, "device": 0, "session": 2}
+
+    async def calibrate(request: Request, axis: int, microns: int, device: int):
+        if not local(request) or request.headers.get("x-safecell-motion") != "fixed":
+            raise HTTPException(403, "Local calibration required")
+        row = current("mouse")
+        if (not row or not row["input"]["connected"] or not 1 <= device <= 255
+                or device != row["input"]["device"] or abs(axis) not in (1, 2)
+                or not 1 <= microns <= 1000):
+            raise HTTPException(409, "Verify the fixed Raw Input mouse and travel")
+        mount.update(axis=axis, microns=microns, device=device, session=mount["session"]+1)
+        latest.pop("mouse", None)
+        return dict(mount)
+
+    if mouse_only:
+        app.post("/api/v1/bench/calibrate")(calibrate)
+
     def current(name):
-        if name in clients and monotonic() - updated.get(name, 0) < .5:
+        if name in clients and monotonic() - updated.get(name, 0) < (.2 if name == "mouse" else .5):
             return latest.get(name)
         return None
 
@@ -85,7 +102,8 @@ def attach_bench(app, command, detector, guest, key_file=KEY, *, mouse_only=Fals
         if gap >= 200:
             return None
         return {"x": row["input"]["x"], "y": row["input"]["y"],
-                "seq": row["seq"], "direction": row["motion"], "receive_gap_ms": gap}
+                "seq": row["seq"], "direction": row["motion"], "receive_gap_ms": gap,
+                "kinematics": row.get("kinematics", {})}
 
     @app.get("/api/v1/bench/status")
     async def summary():
@@ -138,12 +156,19 @@ def attach_bench(app, command, detector, guest, key_file=KEY, *, mouse_only=Fals
                 tracker = Tracker()
                 seq = capture = observed = 0
                 stamp = -1
+                last_device = last_reports = 0
+                if name == "mouse":
+                    mount.update(device=0, axis=1, microns=250, session=mount["session"]+1)
                 while monotonic() - start < 900:
                     seq += 1
                     before = monotonic()
                     picture = None
                     if name == "mouse":
                         motion = mouse_row(await asyncio.wait_for(ws.receive_json(), 3))
+                        if last_device != motion["device"] or motion["reports"] < last_reports or not motion["connected"]:
+                            mount.update(device=0, axis=1, microns=250, session=mount["session"]+1)
+                        last_device, last_reports = motion["device"], motion["reports"]
+                        before = monotonic()
                         ms = max(stamp+1, int((monotonic()-start)*1000))
                         identity = seq
                         hands, quality = [], 0
@@ -162,7 +187,23 @@ def attach_bench(app, command, detector, guest, key_file=KEY, *, mouse_only=Fals
                     present = bool(motion and motion["connected"])
                     obs = Observation(2, seq, observed, capture, ms, hands, mode=3, quality=quality,
                                       counts=motion["x"] if present else 0, mouse=int(present), photo=-1)
+                    settings = None
+                    if name == "mouse":
+                        settings = dict(mount)
+                        axis = settings["axis"]
+                        x, y = motion["x"], motion["y"]
+                        along, lateral = (x,y) if abs(axis) == 1 else (y,x)
+                        obs.counts = (along if axis > 0 else -along) if present else 0
+                        obs.microns = settings["microns"]
+                        obs.session = settings["session"]
+                        obs.extension = (lateral, int(bool(present and settings["device"])), motion["reports"])
                     row = await send(obs)
+                    if settings:
+                        if settings != mount or monotonic()-before >= .2:
+                            latest.pop(name, None)
+                            await ws.send_json({"capture": capture, "vision": row["vision"], "motion": "UNAVAILABLE"})
+                            continue
+                        row["mount"] = settings
                     if name != "mouse" and monotonic()-before >= .35:
                         row.update(hands=[], vision="VISION STALE", distance=None)
                     label = row["vision"]
@@ -177,7 +218,7 @@ def attach_bench(app, command, detector, guest, key_file=KEY, *, mouse_only=Fals
                     if present:
                         counters["reports"] = motion["reports"]
                     latest[name] = {**row, "image": picture, "input": motion, "stats": counters}
-                    updated[name] = monotonic()
+                    updated[name] = before if name == "mouse" else monotonic()
                     await ws.send_json({"capture": capture, "vision": label, "motion": row["motion"]})
         except (asyncio.TimeoutError, KeyError, TypeError, ValueError, RuntimeError, OSError, WebSocketDisconnect, cv2.error):
             pass

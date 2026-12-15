@@ -6,6 +6,13 @@ menu "SafeCell educational LED bench"
             Requires a reviewed active-high LED and two external switch inputs.
             The standard build has no GPIO output and holds stop asserted.
     if SC_LED_BENCH
+        config SC_ALARM_BENCH
+            bool "Enable the separate active-high bench alarm indicator on GPIO33"
+            default n
+            help
+                Inert low-voltage fixture only. Requires a reviewed buffer.
+                Output is a 1.5 s indication after ACTIVE is withdrawn.
+                Leave disabled until pin ownership and wiring are verified.
         config SC_LED_PIN
             int "Indicator GPIO (25, 26 or 27)"
             range 25 27

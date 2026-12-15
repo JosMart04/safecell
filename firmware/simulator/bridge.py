@@ -9,7 +9,7 @@ from threading import Lock, Thread
 from time import monotonic, sleep
 
 DISABLED, ARMED, ACTIVE, EXPIRED, STOPPED = range(5)
-KEYS = "boot epoch session seq ack state stop photo expiries rejected".split()
+KEYS = "boot epoch session seq ack state stop photo expiries rejected alarm".split()
 STATES = ["DISABLED", "ARMED", "ACTIVE", "EXPIRED", "STOPPED", "EXHAUSTED"]
 
 

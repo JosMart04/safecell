@@ -44,6 +44,8 @@ def action(name, row, owner, expected=200, phone=False):
     host = PHONE if phone else HOST
     req = Request(API + path, method="POST", headers={"Host": host, "Origin": "http://"+host,
                                                      "X-SafeCell-Owner": owner})
+    if name in ("HELP", "CHECK_OK"):
+        req.add_header("X-SafeCell-Response", "exercise")
     try:
         with urlopen(req, timeout=6) as response:
             code = response.status
@@ -103,6 +105,11 @@ class Camera:
         self.view = "tracked"
         row = wait(lambda r,b: r["vision"] == "TRACKED" and r["b"] == "LOCKED"
                    and not r["permit"] and not b["logical_output"])
+        if row["response"] in ("CHECK", "HELP", "NO_REPLY"):
+            action("RESET", row, self.owner, 409, self.phone)
+            action("CHECK_OK", row, self.owner, phone=self.phone)
+            action("CHECK_OK", row, self.owner, 409, self.phone)
+            row = wait(lambda r,b: r["response"] == "CLOSED" and not r["permit"])
         action("START", row, self.owner, 409, self.phone)
         action("RESET", row, self.owner, phone=self.phone)
         ready = wait(lambda r,b: r["b"] == "READY" and not b["logical_output"])
@@ -129,7 +136,7 @@ def verify():
                 raise AssertionError("Unexpected lab access")
         except HTTPError as error:
             assert error.code == expected, error
-    assert len(get("/lab")["cases"]) == 8
+    assert len(get("/lab")["cases"]) == 12
     refuse_lab("policy", 403, origin="https://example.invalid")
     refuse_lab("policy", 403, marker="")
     refuse_lab("unknown", 404)
@@ -155,6 +162,7 @@ def verify():
         wait(lambda r,b: r["vision"] == "WARNING" and r["permit"] and b["logical_output"])
         camera.view = "entry"
         row = stopped("ZONE_ENTRY")
+        assert row["response"] == "CHECK" and row["deadline"] > row["ms"]
         assert row["a"] == "RUNNING" and row["vision"] == "ENTRY"
         assert camera.last["vision"] == "ZONE ENTRY"
         action("RESET", row, camera.owner, 409)

@@ -99,7 +99,7 @@ def test(args):
                         if child.poll() is not None or monotonic()-start > 8:
                             break
                         continue
-                    if monotonic()-at > .35:
+                    if monotonic()-at >= (.15 if name == 'mouse' else .35):
                         continue
                     if name == "mouse":
                         devices = json.loads(data)
@@ -109,7 +109,12 @@ def test(args):
                             selected = next((r["id"] for r in devices if r["reports"]), 0)
                             if selected:
                                 print(f"Locked to mouse {selected} for this test", flush=True)
-                        row = next((r for r in devices if r["id"] == selected), devices[0])
+                        row = next((r for r in devices if r["id"] == selected), None)
+                        if selected and row is None:
+                            raise RuntimeError("Selected mouse is missing. Reconnect and recalibrate.")
+                        if row is None:
+                            # Keep the channel alive while waiting for deliberate movement.
+                            row = dict(id=0, x=0, y=0, reports=0, connected=False)
                         packet = json.dumps({"device": row.pop("id"), **row})
                     else:
                         packet = struct.pack("<II", index, max(0, round((at-start)*1000))) + data

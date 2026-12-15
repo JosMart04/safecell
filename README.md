@@ -19,11 +19,17 @@ SafeCell is a workshop training demonstrator for the QNX Global Hackathon 2026, 
 
 The supervised profile is **simulator only**. No physical board, relay or motor is required. Camera video stays on the host. The training overlay measures projected overlap in pixels and cannot establish a physical stopping distance.
 
+## Prevention and response exercise
+
+Use the [inert bench walkthrough](docs/preventive-demo.md) for camera-specific zone editing, signed USB mouse calibration, and two experimental reach patterns. [The evidence map](docs/prevention-traceability.md) connects the documented incidents to the code, controls and limitations. [The response exercise](docs/response-drill.md) explains the QNX deadline, offline guidance and optional attended private phone test. The public build requires no speech API key.
+
 ## Project milestones
+
+**H5.3–H5.8 · Prevention and response** add an adjustable warning band, trajectory plus feed context, opt-in simulator stops, a QNX injury check, a separate alarm indicator and four supervised fault experiments. Early stops are training hypotheses. They never establish an injury or call an emergency service.
 
 **H5.1 · Motion and view comparison** adds a [six-scene QNX advisory replay](docs/showcase.md#motion-and-view-comparison). In Workcell, choose **Compare hand & workpiece motion**. Watch the same reach alongside forward travel, a pause and a reversal. Two connected cameras can compare projected zone classifications. Only the primary camera can withdraw the simulated permit.
 
-**H5.2 · QNX Mission Control and Fault lab** exposes native IPC counters, last-seen client IDs and priorities, decision events, and independent controller feedback. With cameras off, select **Fault lab → Run all** to run [eight isolated experiments](docs/showcase.md#fault-lab). The tests boot disposable QNX guests with separate simulated controllers. No camera or USB device is required.
+**H5.2 · QNX Mission Control and Fault lab** exposes native IPC counters, last-seen client IDs and priorities, decision events, and independent controller feedback. With cameras off, select **Fault lab → Run all** to run [twelve isolated experiments](docs/showcase.md#fault-lab). The tests boot disposable QNX guests with separate simulated controllers. No camera or USB device is required.
 
 **H3 · Hand awareness and sensor fusion** runs two OpenCV hand models locally. A separate QNX process measures projected separation and reconstructs workpiece motion from simulated mouse and photoelectric inputs. The [workcell guide](docs/workcell.md) distinguishes the video feed, supervised side-view replay and the independent first aid training guide.
 
@@ -78,17 +84,18 @@ The first launch builds a separate private QNX image with an enforcing security 
 
 - **Play example clip** runs the local Apache-2.0 OpenCV Zoo example through the two models and QNX geometry. Stop the clip or select **Enable camera** to switch to a live input. The example has no control privileges.
 - **Workpiece mouse → Capture mouse** on the laptop sends relative motion to a separate QNX observer. Move in both directions and press **Esc** to release. The mouse remains available with both cameras. Browser input combines pointing devices.
-- **QNX trajectory** shows an experimental, advisory projection over at most 500 ms of image motion. A dashed line indicates a possible intersection. The estimate is relative to capture time, has no physical scale and never controls the permit.
+- **QNX trajectory** shows an experimental, advisory projection over at most 500 ms of image motion. A dashed line indicates a possible intersection. The estimate is relative to capture time, has no physical scale and cannot trigger a stop alone. With Predictive stop enabled, a projected approach and a qualifying fixed-sensor pause or reversal can withdraw the simulated permit.
 - **Incidents → Decision evidence** reconstructs the selected hand landmarks and zone, the QNX trigger and independently matched simulator acknowledgments. Export JSONL to retain the observations without camera images. See [interpretation and limits](docs/supervised.md#trajectory-and-incident-evidence).
 
 1. Select **Enable camera** on the device that should supervise the session. Show an open hand outside the yellow band until **HAND TRACKED** appears.
 2. Keep the hand visible. Select **Reset**, wait for **READY**, then select **Start**. Confirm both **QNX PERMIT 1** and **OUTPUT ON**.
 3. Move through yellow and into red. Compare the QNX decision with the simulator's independently reported output.
-4. Open **Incidents** to inspect the first cause and capture ID. Return to **Workcell**, move the hand back outside both bands and repeat **Reset** and **Start**.
+4. Answer the exercise check with **I'm OK** or close it after the timeout. Open **Incidents** to inspect the first cause and capture ID. Return to **Workcell**, move the hand back outside both bands and repeat **Reset** and **Start**.
 
 | Observation during a running session | QNX policy B | ESP32 simulator |
 | --- | --- | --- |
-| Hand reaches the yellow band with valid tracking | Warning, permit 1 | ON |
+| Hand reaches yellow with valid tracking and no predictive trip | Warning, permit 1 | ON |
+| Paused or rapidly reversing feed plus a projected reach, optional predictive demo | PAUSED_REACH or REVERSAL_REACH, permit 0 | OFF and brief alarm |
 | Hand enters the red rectangle | `ZONE_ENTRY`, permit 0 | OFF after revocation |
 | Tracking expires or the camera disconnects | `VISION_LOST`, permit 0 | OFF after revocation or lease expiry |
 | Hand returns after a lock | Locked until manual recovery | OFF |

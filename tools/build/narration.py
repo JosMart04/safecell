@@ -35,6 +35,10 @@ def render():
     out = Path("web/dist/audio")
     out.mkdir(parents=True, exist_ok=True)
     guide = json.loads(Path("web/src/guide.json").read_text())
+    for key, text in {"check": "Exercise stopped. Are you injured? Confirm or request help.",
+                      "assist": "Help requested. Ask someone nearby for help. No emergency service was contacted."}.items():
+        subprocess.run([*command, "-v", "en-us", "-s", "145", "-w", out / f"{key}.wav", text],
+                       env=env, check=True)
     for key, step in guide.items():
         for mode in ("drill", "help"):
             target = out / f"{mode}-{key}.wav"

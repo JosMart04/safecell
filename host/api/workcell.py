@@ -101,6 +101,10 @@ def infer(detector, tracker, frame, clip, timestamp):
 async def visual(socket, send, detector, guarded=False, publish=None, secondary=False,
                  record=None, recent_motion=None, pair=None, peer=None):
     zone = zone_from(socket.query_params)
+    band = int(socket.query_params.get("band", "55"))
+    predictive = int(socket.query_params.get("predictive", "0"))
+    if not 10 <= band <= 180 or predictive not in (0, 1):
+        raise ValueError("Invalid preview settings")
     mode = socket.query_params.get("source")
     if mode not in ("clip", "camera") or (guarded and mode != "camera"):
         raise ValueError("Unsupported source")
@@ -145,6 +149,11 @@ async def visual(socket, send, detector, guarded=False, publish=None, secondary=
                               mode=1 if clip else 2, quality=quality, calibrated=calibrated,
                               zone=zone, photo=-1, mouse=0, tracked=True,
                               context=pair(start, motion) if pair else None)
+            if not clip and (guarded or band != 55):
+                if obs.context is None:
+                    obs.context = (0, 0, -1, 0, -1)
+                feed = motion.get("kinematics", {}).get("feed", 0) if motion else 0
+                obs.extension = (band, predictive if guarded else 0, feed)
             result = await send(obs)
             if guarded and result["state"] != "SUPERVISED":
                 raise ValueError("QNX supervision unavailable")

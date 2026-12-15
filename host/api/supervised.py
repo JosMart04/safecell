@@ -100,7 +100,7 @@ class Supervised:
             role = ws.query_params.get("role", "auto")
             if (not local(ws) or (self.lab and self.lab.running)
                     or channel in self.connected or ws.query_params.get("source") != "camera"
-                    or set(ws.query_params) - {"source", "zone", "role"}
+                    or set(ws.query_params) - {"source", "zone", "role", "band", "predictive"}
                     or role not in ("auto", "view")):
                 return await ws.close(code=1008)
             try:
@@ -143,19 +143,23 @@ class Supervised:
 
         @app.post("/api/v1/supervised/{action}/{generation}")
         async def operate(request: Request, action: str, generation: int):
-            if (not local(request) or not self.owner or is_phone(request) != (self.primary == "phone") or
+            response = action in ("HELP", "CHECK_OK")
+            if response:
+                if not local(request) or request.headers.get("x-safecell-response") != "exercise":
+                    raise HTTPException(403, "Use this exercise window")
+            elif (not local(request) or not self.owner or is_phone(request) != (self.primary == "phone") or
                     not compare_digest(request.headers.get("x-safecell-owner", "").encode(),
                                        self.owner.encode())):
                 raise HTTPException(403, "Use the active camera tab")
             expected = {"RESET": "LOCKED", "START": "READY"}.get(action)
-            if expected is None:
+            if expected is None and not response:
                 raise HTTPException(400, "Unsupported action")
             snapshot = monitor.snapshot()
             row = snapshot["current"]
             controller = snapshot["controller"]
             if (self.pending or not row or not controller or controller["origin"] != "SIMULATION"
-                    or row["generation"] != generation or row["b"] != expected
-                    or row["vision"] != "TRACKED"):
+                    or row["generation"] != generation or (self.lab and self.lab.running)
+                    or (not response and (row["b"] != expected or row["vision"] != "TRACKED"))):
                 raise HTTPException(409, "Wait for tracking and check the current decision")
             self.pending = True
             try:

@@ -294,3 +294,30 @@ kbd {font:600 11px monospace;padding:2px 6px;border:1px solid #4a5a68;border-bot
 .guide-open {margin:-14px 0 14px;font-size:12px;color:var(--dim)}
 .preview.dormant {display:none}
 @media(max-width:600px){.segmented{width:100%}.segmented button{flex:1}}
+.view .zone-edit {touch-action:none;cursor:crosshair;pointer-events:auto;z-index:3}
+.zone-edit:focus-visible {outline:3px solid var(--mint);outline-offset:-4px}
+.zone-fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(70px,1fr));gap:6px}
+.zone-fields label {flex-direction:column;align-items:start;font-size:12px}
+.calibration .zone-fields input {max-width:100%;width:100%}
+.calibration .link {margin:10px}
+.predict-mode {display:flex;align-items:center;gap:10px;margin:15px 0 5px;color:#fbd076;font-size:14px}
+.predict-mode input {accent-color:var(--mint);width:18px;height:18px}
+.motion-strip {margin:14px 0;padding:16px;background:#0e151d;border-radius:10px}
+.motion-strip svg {width:100%;height:68px}
+.motion-strip summary {cursor:pointer}
+.motion-strip button {margin-top:8px}
+.response-card,.response-actions {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.response-card {justify-content:space-between;border:1px solid #304352;background:#131e27;margin:16px 0;padding:12px 18px;border-radius:10px}
+.response-card>div:first-of-type {flex:1 1 300px}
+.response-card.active {position:sticky;top:8px;z-index:12;background:#301e23;border-color:#ff847b;box-shadow:0 10px 32px #080e16aa}
+.response-card p {font-size:13px;line-height:1.45;color:#ccd8e3;margin:4px 0 0}
+.response-card.active b {color:#ffb2a5}
+.response-actions button {min-height:42px}
+@media(max-height:580px){.response-card.active {position:static}}
+.response-card.active {top:78px;z-index:6}
+@media (max-width:890px) {.response-card.active {top:108px}}
+@media (max-width:619px) {.response-card.active {position:relative;top:auto}}
+@media (min-width:620px) and (max-width:1080px) {
+  .supervised:has(.zone-edit) .preview {grid-column:1/-1}
+  .supervised:has(.zone-edit) .phone-view {grid-column:1/-1}
+}

@@ -27,6 +27,7 @@ static void arm(uint32_t now, uint32_t session)
 int main(void)
 {
     board_init(&b, 1, SC_RESPONSE, SC_LEASE);
+    assert(!b.alarm);
     assert(receive(&b, 0, sample(0,1), buf) < 0 && b.state == DISABLED);
     arm(1,1);
     frame_t a = sample(2,1);
@@ -41,6 +42,10 @@ int main(void)
     assert(receive(&b,405,old,buf) < 0 && b.state == EXPIRED);
     old = sample(406,1);
     old.type = 'R';
+    assert(b.alarm);
+    board_t copy = b;
+    tick(&copy, 1905, false, false);
+    assert(!copy.alarm);
     assert(receive(&b,407,old,buf) < 0);
     arm(408,2);
     p = sample(409,2);

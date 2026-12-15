@@ -1,4 +1,5 @@
 import {lazy, Suspense, useEffect, useRef, useState} from "react"
+import {ZoneEditor, NumericZone, Torch, readZone, zoneKey} from "./ZoneEditor"
 import type {Frame} from "./data"
 import {Supervision} from "./Supervision"
 const Table=lazy(()=>import("./Table"))
@@ -10,6 +11,7 @@ export type Prediction = {trend:string, reason:string, track:number, gap_ms:numb
   eta_ms:number|null, ray:[number,number,number,number]|null}
 export type Result = {
   context?:{activity:string,views:string,dwell_ms:number,view_gap_ms:number,mouse_gap_ms:number,peer:number}|null
+  band?:number, pattern?:string, predictive?:number
   prediction?:Prediction
   workpiece?:{direction:string,x:number,y:number,seq:number,receive_gap_ms:number}|null
   seq:number, session:number, step:number, length:number, origin:string, state:string, first:string,
@@ -49,7 +51,7 @@ function Outlook({row}:{row:Result|null}){
       <b className={p?.eta_ms!=null?"amber":""}>{text}{p?.eta_ms!=null?" · "+p.eta_ms+" ms":""}</b></div>
     <span>{p?.track?"Track "+p.track:"Advisory"}<br/>{p && p.gap_ms>=0?p.gap_ms+" ms gap":"—"}</span>
   </div>
-  {row?.workpiece && <p className="hint">Mouse · {row.workpiece.direction} · {row.workpiece.x} counts · Advisory</p>}</>
+  {row?.workpiece && <p className="hint">Mouse · {row.workpiece.direction} · X {row.workpiece.x} / Y {row.workpiece.y} · {row.predictive?"Predictive demo":"Advisory"}</p>}</>
 }
 
 export function Zone({box,entry}:{box:number[],entry:boolean}) {
@@ -119,8 +121,8 @@ function PhoneView({primary}:{primary:Frame["primary_camera"]}) {
     {row?<><div className="view">
       <img src={"data:image/jpeg;base64,"+row.image} alt="USB phone camera preview"/>
       <svg viewBox="0 0 640 480" aria-label="Phone zone and hand landmarks">
-        <rect x={row.zone[0]-55} y={row.zone[1]-55} width={row.zone[2]+110} height={row.zone[3]+110}
-          rx="55" stroke="#ffcd66" strokeWidth="2" strokeDasharray="6 6" fill="#ffbd60" fillOpacity=".035"/>
+        <rect x={row.zone[0]-(row.band??55)} y={row.zone[1]-(row.band??55)} width={row.zone[2]+2*(row.band??55)} height={row.zone[3]+2*(row.band??55)}
+          rx={row.band??55} stroke="#ffcd66" strokeWidth="2" strokeDasharray="6 6" fill="#ffbd60" fillOpacity=".035"/>
         <Zone box={row.zone} entry={entry}/><Traces hands={row.hands}/><Projection prediction={row.prediction}/>
       </svg>
       <small>USB · {row.hands.length} {row.hands.length===1?"HAND":"HANDS"}</small>
@@ -153,7 +155,17 @@ export function Preview({expanded,guard}:{expanded:boolean,guard?:Frame}) {
   const [message,note]=useState("")
   const [pending,busy]=useState(false)
   const [zone,move]=useState(baseZone)
-  const [draft,adjust]=useState(baseZone)
+  const [band,setBand]=useState(55)
+  const [predictive,prevent]=useState(false)
+  const [draft,adjust]=useState([...baseZone,55])
+  const [undo,save]=useState<number[][]>([])
+  const [draw,setDraw]=useState(false)
+  const remember=(a:number[])=>save(old=>[...old.slice(-19),a])
+  function apply(){
+    move(draft.slice(0,4));setBand(draft[4]);edit(false)
+    if(stream)try{localStorage.setItem(zoneKey(stream),JSON.stringify(draft))}
+    catch{note("Zone applied for this session only.")}
+  }
   const [devices,list]=useState<MediaDeviceInfo[]>([])
   const [sound,enableSound]=useState(false)
   const audio=useRef<AudioContext|null>(null)
@@ -179,7 +191,7 @@ export function Preview({expanded,guard}:{expanded:boolean,guard?:Frame}) {
   useEffect(()=>{
     if(!stream || !sound || !data || audio.current?.state!=="running")return
     const entry=data.vision==="ZONE ENTRY"
-    if(!entry && data.vision!=="PROXIMITY WARNING")return
+    if(!entry && data.vision!=="PROXIMITY WARNING" && (!data.pattern || data.pattern==="NONE"))return
     const at=performance.now()
     if(at-lastTone.current.at >= (entry?1200:2000) || (entry && !lastTone.current.entry)){
       tone(audio.current,entry)
@@ -187,6 +199,18 @@ export function Preview({expanded,guard}:{expanded:boolean,guard?:Frame}) {
     }
   },[stream,data,sound])
   const [tuning,edit]=useState(false)
+  useEffect(()=>{
+    if(!stream)return
+    const rotate=()=>{
+      stream.getTracks().forEach(t=>t.stop());assign(null);edit(false);change("clip")
+      note("Orientation changed. Reopen the camera and review its zone.")
+    }
+    screen.orientation?.addEventListener("change",rotate)
+    return ()=>screen.orientation?.removeEventListener("change",rotate)
+  },[stream])
+  useEffect(()=>{
+    if(tuning)video.current?.parentElement?.scrollIntoView({block:"center",behavior:"instant"})
+  },[tuning,draw])
   const [compact,shrink]=useState(false)
   const [stalled,stale]=useState(false)
   useEffect(()=>{
@@ -214,7 +238,9 @@ export function Preview({expanded,guard}:{expanded:boolean,guard?:Frame}) {
         note(guarded?"Camera disconnected. Reconnect to reset the simulator.":"Camera disconnected. Showing the example clip.")
         assign(null);change("clip");move(baseZone);edit(false);enableSound(false)
       }
-      set(null);playExample(false);assign(next);change("camera");move(baseZone);edit(false);measure(0)
+      const area=readZone(next,baseZone)
+      set(null);playExample(false);assign(next);change("camera");move(area.slice(0,4));edit(false);measure(0)
+      setBand(area[4]);prevent(false)
       void navigator.mediaDevices.enumerateDevices().then(items=>list(items.filter(d=>d.kind==="videoinput"))).catch(()=>list([]))
     } catch {
       note("Camera unavailable. Check browser permissions or use Edge on localhost.")
@@ -274,7 +300,7 @@ export function Preview({expanded,guard}:{expanded:boolean,guard?:Frame}) {
     function connect() {
       set(null);stale(false)
       const url=(supervisingSocket?"ws://"+location.host+"/api/v1/supervised/camera":address+"vision")+
-        "?source="+source+"&zone="+zone.join(",")+(supervisingSocket && viewOnly.current?"&role=view":"")
+        "?source="+source+"&zone="+zone.join(",")+(stream?"&band="+band+"&predictive="+Number(predictive):"")+(supervisingSocket && viewOnly.current?"&role=view":"")
       connection=new WebSocket(url)
       connection.onopen=()=>{if(!disposed && !supervisingSocket){timeout();request()}}
       connection.onmessage=e=>{
@@ -306,7 +332,7 @@ export function Preview({expanded,guard}:{expanded:boolean,guard?:Frame}) {
       cancel()
       connection.close()
     }
-  },[stream,source,zone,active,supervisingSocket,attempt])
+  },[stream,source,zone,band,predictive,active,supervisingSocket,attempt])
 
   // Only a live camera keeps a compact monitor pinned while scrolling. The example clip scrolls away.
   const mini=!expanded || (compact && !tuning && !!stream)
@@ -316,7 +342,7 @@ export function Preview({expanded,guard}:{expanded:boolean,guard?:Frame}) {
     <div className="heading"><h2><Video/>{example?"OpenCV Zoo":guarded?(phone?"USB phone":"Laptop"):"Camera"}</h2>
       <span className={"origin "+(stream?"mint":"")}><i className="dot"/>{stream?(guarded?(owner?"Supervised":observer?"Advisory":"Connecting"):"Local video"):idle?"Standby":"Example clip"}</span>
     </div>
-    <div className="view">
+    <div className="view" style={tuning?{scrollMarginTop:"110px"}:undefined}>
       <video hidden={!stream} autoPlay muted playsInline ref={video} aria-label={phone?"USB camera preview":"Laptop camera preview"}/>
       {!stream && data?.image && <img src={"data:image/jpeg;base64,"+data.image} alt="OpenCV Zoo sample video"/>}
       {idle?<div className="guard-idle"><CameraOff/><span>Camera is off</span>
@@ -324,13 +350,12 @@ export function Preview({expanded,guard}:{expanded:boolean,guard?:Frame}) {
         <button className="secondary" disabled={pending} onClick={()=>{note("");playExample(true)}}>Play example clip</button></div>:
         !stream && !data?.image && <span>{stalled?"No feed":"Connecting to QNX…"}</span>}
       <svg viewBox="0 0 640 480" aria-label="Projected camera zone and hand landmarks">
-        {stream && <rect x={zone[0]-55} y={zone[1]-55} width={zone[2]+110} height={zone[3]+110}
-          rx="55" stroke="#ffcd66" strokeWidth="2" strokeDasharray="6 6" fill="#ffbd60" fillOpacity={alert ? .12 : .035}/>}
+        {stream && <rect x={zone[0]-band} y={zone[1]-band} width={zone[2]+band*2} height={zone[3]+band*2}
+          rx={band} stroke="#ffcd66" strokeWidth="2" strokeDasharray="6 6" fill="#ffbd60" fillOpacity={alert ? .12 : .035}/>}
         <Zone box={zone} entry={label==="ZONE ENTRY"}/>
-        {tuning&&!mini && <rect x={draft[0]} y={draft[1]} width={draft[2]} height={draft[3]}
-          fill="none" stroke="white" strokeDasharray="4 3" strokeWidth="3"/>}
         <Traces hands={data?.hands||[]}/><Projection prediction={data?.prediction}/>
       </svg>
+      {tuning&&!mini && <ZoneEditor key={String(draw)} value={draft} change={adjust} remember={remember} draw={draw}/>}
       <small>{stream?"CAMERA":idle?"LOCAL VIDEO":"PRERECORDED"} · {data?.hands.length??0} {data?.hands.length===1?"HAND":"HANDS"}
         {data?.quality==="UNCERTAIN"?" · UNCERTAIN":""}</small>
     </div>
@@ -344,8 +369,13 @@ export function Preview({expanded,guard}:{expanded:boolean,guard?:Frame}) {
         {stream?<CameraOff/>:<Camera/>}{stream?"Stop camera":pending?"Requesting…":"Enable camera"}</button>
       {stream && !mini && <button className="secondary" aria-pressed={sound}
         onClick={()=>sound?enableSound(false):soundOn()}>{sound?<Volume2/>:<VolumeX/>}{sound?"Mute":"Sound"}</button>}
-      {!mini && <button className="secondary" onClick={()=>{adjust(zone);edit(!tuning)}}><Focus/>{tuning?"Cancel":"Zone"}</button>}
+      {!mini && <button className="secondary" onClick={()=>{adjust([...zone,stream?band:55]);save([]);setDraw(false);edit(!tuning)}}><Focus/>{tuning?"Close editor":"Zone"}</button>}
     </div>}
+    {phone && stream && !mini && <Torch key={stream.id} stream={stream}/>}
+    {owner && !mini && <label className="predict-mode"><input type="checkbox" checked={predictive}
+      disabled={guard?.current?.b!=="LOCKED"} onChange={e=>prevent(e.target.checked)}/>
+      Predictive stop · simulator only</label>}
+    {owner && !mini && <p className="hint">{predictive?"Paired reach patterns can also lock the exercise. Requires fixed mouse calibration.":"Reach patterns are advisory. Enable while locked to test an early stop."}</p>}
     {message && <p className="warning">{message}</p>}
     {stream && observer && !mini && !guard?.primary_camera && <button className="primary promote"
       onClick={()=>{viewOnly.current=false;reattach(n=>n+1)}}>Use for supervision</button>}
@@ -354,16 +384,16 @@ export function Preview({expanded,guard}:{expanded:boolean,guard?:Frame}) {
       value={stream.getVideoTracks()[0].getSettings().deviceId} disabled={pending}
       onChange={e=>void toggle(e.target.value)}>{devices.map((d,i)=><option value={d.deviceId} key={d.deviceId}>{d.label||"Camera "+(i+1)}</option>)}</select>}
     {!mini && tuning && <div className="calibration">
-      <p>White shows the draft. The red zone stays active until you apply changes.</p>
-      {["Left","Top","Width","Height"].map((label,i)=><label key={label}>{label}
-        <input type="range" min={i>1?20:0} max={[640-draft[2],480-draft[3],640-draft[0],480-draft[1]][i]}
-          value={draft[i]} onChange={e=>{const next=draft.slice();next[i]=Number(e.target.value);adjust(next)}}/>
-        {draft[i]}</label>)}
-      <button className="secondary" onClick={()=>{move(draft);edit(false)}}>Apply zone</button>
-      <button className="link" onClick={()=>adjust(baseZone)}>Restore</button>
+      <p>Red stays active. White is your draft. {draw?"Tap two opposite corners.":"Drag the box or its corners. Use arrow keys for fine movement."}</p>
+      <button className="secondary" onClick={()=>setDraw(!draw)} aria-pressed={draw}>{draw?"Move / resize":"Set with two taps"}</button>
+      <button className="link" disabled={!undo.length} onClick={()=>{adjust(undo[undo.length-1]);save(undo.slice(0,-1))}}>Undo</button>
+      <NumericZone band={!!stream} value={draft} change={a=>{remember(draft);adjust(a)}}/>
+      <button className="primary" onClick={apply}>Apply zone</button>
+      <button className="link" onClick={()=>{remember(draft);adjust([...baseZone,55])}}>Restore defaults</button>
+      <button className="link" onClick={()=>edit(false)}>Cancel</button>
     </div>}
     {!mini && <p className="hint">{idle?"OpenCV Zoo example · Advisory only. No camera or audio capture.":stream?
-      <>{zone===baseZone?"Default":"Custom"} zone · 55 px warning band · {latency && data?latency+" ms round trip":"Waiting for results"}<br/>
+      <>{zone.join()===baseZone.join()?"Default":"Custom"} zone · {band} px warning band · {latency && data?latency+" ms round trip":"Waiting for results"}<br/>
       {guarded && !observer?"Changing the zone or camera interrupts supervision.":"Advisory only."} No detection does not mean clear. No recording.</>:
       <><a href="https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/palm_detection_mediapipe" target="_blank" rel="noreferrer">OpenCV Zoo · Apache 2.0</a> · Prerecorded annotations. Mint landmarks are local. Camera and sounds are off.</>}</p>}
   </aside>

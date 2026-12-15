@@ -11,14 +11,15 @@
 
 #define SC_NAME "safecell"
 #define SC_STATUS_PATH "/dev/safecell/status"
-#define SC_VERSION 2
+#define SC_VERSION 3
 #define SC_TIMEOUT_MS 80u
 #define SC_PAGE 32
 #define SC_HISTORY 8192
 #define SC_TICK (_PULSE_CODE_MINAVAIL + 1)
 
 enum { REGISTER = _IO_MAX + 1, SAMPLE, HEARTBEAT, COMMAND, STATUS, HISTORY, VISION };
-enum { V_OFF, V_WAIT, V_TRACKED, V_NEAR, V_ENTRY, V_UNCERTAIN, V_STALE };
+enum { V_OFF, V_WAIT, V_TRACKED, V_NEAR, V_ENTRY, V_UNCERTAIN, V_STALE, V_REACH, V_REVERSAL };
+enum { R_IDLE, R_CHECK, R_HELP, R_TIMEOUT, R_CLOSED };
 enum { SELF, INPUT, BEAT, EYE, OPERATOR, READER, RESOURCE, ROLE_COUNT };
 typedef struct { int32_t pid; int16_t priority; } last_sender_t;
 
@@ -34,7 +35,8 @@ typedef struct {
     uint32_t session, seq, sample_age, heartbeat_age, limit;
     uint32_t accepted, rejected, denied, malformed, ticks, lost;
     uint8_t a, b, reason_a, reason, first, stop, renew, source_lost;
-    uint64_t generation;
+    uint64_t generation, response_id, deadline;
+    uint32_t response;
     uint32_t vision, vision_capture, vision_stream;
     uint32_t requests, heartbeats, observations, detachments;
     last_sender_t sender[ROLE_COUNT];

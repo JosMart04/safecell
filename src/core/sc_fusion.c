@@ -139,7 +139,7 @@ bool sc_fuse(fusion_t *f, const observation_t *o, fusion_result_t *r)
     else {
         r->distance = separation(o);
         /* A second uncertain palm must not hide a known zone intersection. */
-        r->vision = !r->distance ? "ZONE ENTRY" : r->distance <= SC_WARNING_PX ? "PROXIMITY WARNING" :
+        r->vision = !r->distance ? "ZONE ENTRY" : r->distance <= sc_band(o) ? "PROXIMITY WARNING" :
                     o->quality == UNCERTAIN ? "VISIBILITY UNCERTAIN" : "HAND TRACKED";
     }
     /* Replay has its own state. The simulator guard reports observations by
@@ -151,7 +151,7 @@ bool sc_fuse(fusion_t *f, const observation_t *o, fusion_result_t *r)
     }
     if (f->conflict) r->fault = "INCOHERENT";
     else if (r->distance < 0) r->fault = "VISION_LOST";
-    else if (r->distance <= SC_WARNING_PX) r->fault = "PROXIMITY";
+    else if (r->distance <= sc_band(o)) r->fault = "PROXIMITY";
     else if (o->quality != VISIBLE) r->fault = "VISION_LOST";
     else if (r->reverse) r->fault = "REVERSE";
     else if (!r->position_known) r->fault = "NO_REFERENCE";

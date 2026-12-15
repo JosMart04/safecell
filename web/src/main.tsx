@@ -1,3 +1,4 @@
+import {ResponsePanel} from "./Response"
 import {useEffect, useState} from "react"
 import {createRoot} from "react-dom/client"
 import {
@@ -134,6 +135,9 @@ function Evidence({item,row,lock}:{item:Detail,row:Row,lock:number}){
   return <section className="panel evidence">
     {item.profile==="SUPERVISED" && <div className="reconstruction">
       {eye?<svg viewBox="0 0 640 480" role="img" aria-label="Reconstructed landmarks at the selected event">
+        {eye.band && <rect x={eye.zone[0]-eye.band} y={eye.zone[1]-eye.band}
+          width={eye.zone[2]+2*eye.band} height={eye.zone[3]+2*eye.band}
+          fill="none" stroke="#ffcc65" strokeWidth="2" strokeDasharray="6 6" rx={eye.band}/>}
         <Zone box={eye.zone} entry={eye.distance===0}/><Traces hands={eye.hands}/>
         <Projection prediction={eye.prediction}/>
       </svg>:<span>No matched frame</span>}
@@ -148,9 +152,11 @@ function Evidence({item,row,lock}:{item:Detail,row:Row,lock:number}){
           {eye && eye.distance!==0 && row.vision!=="STALE" && row.vision!=="WAITING" &&
             <span>Experimental · {eye.prediction.eta_ms!=null?"Projected entry in "+eye.prediction.eta_ms+" ms":eye.prediction.trend}</span>}
           {eye?.workpiece && <span>Mouse · {eye.workpiece.direction} · {eye.workpiece.x} counts · {eye.workpiece.receive_gap_ms} ms receipt gap</span>}
-          {eye?.context && <span>QNX advisory · {eye.context.activity} · {eye.context.views}</span>}
+          {eye?.pattern && eye.pattern!=="NONE" && <span className="amber">{eye.pattern.replaceAll("_"," ")} · {eye.predictive?"Predictive demo":"Advisory"}</span>}
+          {eye?.context && <span>QNX context · {eye.context.activity} · {eye.context.views}</span>}
         </div>}
         <div><small>QNX decision #{row.id}</small><b>{row.b} · Permit {row.permit}</b>
+          {row.response && <span>Response · {row.response.replaceAll("_"," ")}</span>}
           <span>Shadow A · {row.a}</span><span>Lock trigger · {item.trigger.replaceAll("_"," ")}</span></div>
         {item.controller_origin==="SIMULATOR" && <div><small>ESP32 simulator · Lock outcome</small>
           <b>{feedback}</b><span>{reply?"Sample #"+reply.seq+" · Boot "+reply.board_boot:"Independent controller clock"}</span>
@@ -283,10 +289,11 @@ function App() {
       <button className="aid-button" onClick={()=>nav(6)}><HeartPulse/>First aid</button>
     </div></header>
     <main className="wrap">
+      {supervised&&frame&&<ResponsePanel frame={frame} guide={()=>nav(6)} reading={page===6}/> }
       {page===5 && supervised && <div className="title supervised-title"><div>
         <h1>Workcell <span className="tag"><FlaskConical/>Supervised</span></h1>
         <div className="meta">QNX OS 8.0 <i/> ESP32 simulator <i/> No physical outputs</div>
-        <p className="lede">The first camera supervises. The second view, example clip and workpiece mouse are advisory.</p>
+        <p className="lede">The first camera supervises. The second view and example clip are advisory. A calibrated fixed mouse can support predictive stops.</p>
       </div><button className="secondary" onClick={()=>nav(2)}>Incidents <ArrowRight/></button></div>}
       {page===5 && !supervised && <div className="title"><div><h1>Workcell <span className="tag"><FlaskConical/>{bench&&available?"Bench":"Simulation"}</span></h1>
         <div className="meta">QNX OS 8.0 <i/> {bench&&available?"Advisory":"Replay"} <i/> No physical outputs</div>

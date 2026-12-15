@@ -45,7 +45,8 @@ prediction_t sc_predict(trend_history_t *h, const observation_t *o,
                         const fusion_result_t *r)
 {
     prediction_t p = {.trend="UNCERTAIN", .reason="HISTORY", .eta=-1, .gap=-1};
-    if (h->size && h->previous.session == o->session)
+    if (h->size && h->previous.session != o->session) h->size = 0;
+    if (h->size)
         p.gap = o->captured - h->previous.captured;
     if (r->distance <= 0 || o->quality != VISIBLE || !o->tracked) {
         h->size = 0;

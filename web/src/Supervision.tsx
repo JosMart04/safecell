@@ -13,11 +13,14 @@ export function Supervision({frame, owner, camera, result}:{
   const [error,report]=useState("")
   const ready=r?.b==="READY", running=r?.b==="RUNNING"
   const tracked=r?.vision==="TRACKED" && result?.vision==="HAND TRACKED" && result.quality==="VISIBLE"
-  const canAct=!!owner && !!camera && !!board && tracked && !sending && !r?.lost
-  const reason=r?.first==="ZONE_ENTRY"?"Hand entered the red zone":
+  const check=!!r?.response && !["IDLE","CLOSED"].includes(r.response)
+  const canAct=!check && !!owner && !!camera && !!board && tracked && !sending && !r?.lost
+  const risk:Record<string,string>={PAUSED_REACH:"Feed paused while the hand kept approaching",REVERSAL_REACH:"Rapid feed reversal while the hand kept approaching"}
+  const reason=r?.first && risk[r.first]?risk[r.first]:r?.first==="ZONE_ENTRY"?"Hand entered the red zone":
     r?.first==="VISION_LOST"?"Hand tracking was lost":r?.reason.replaceAll("_"," ")
   const step=!r || !board?"Waiting for QNX and the ESP32 simulator.":
     frame.lab_running?"A separate QNX experiment is running. Camera controls will return when it finishes.":
+    check?"Finish the response check before resetting the session.":
     r.lost?"Controller disconnected. Restart the simulator session.":
     !owner && frame.primary_camera?"Supervision is active on the "+(frame.primary_camera==="phone"?"USB phone":"laptop")+". Use Reset and Start there. Stop that camera to switch.":
     camera && result?.state==="ADVISORY"?"This camera is advisory. Select Use for supervision to take control.":
@@ -38,6 +41,7 @@ export function Supervision({frame, owner, camera, result}:{
     finally{send("")}
   }
   return <div className="work-right guard-stack">
+    {frame.pattern && risk[frame.pattern] && <div role="alert" className="guard-cause">{risk[frame.pattern]} · Withdraw and review the projected path.</div>}
     <section className="panel">
       <div className="heading"><h2><ShieldCheck/>QNX supervisor</h2><span className="origin">Policy B</span></div>
       <div className={"verdict "+(running?"mint":ready?"amber":"red")}>
@@ -60,11 +64,12 @@ export function Supervision({frame, owner, camera, result}:{
       <div className="guard-readings">
         <div><small>Controller</small><b>{board?.state??"Unknown"}</b></div>
         <div><small>Board ACK</small><b>{board?.ack?"#"+board.ack:"—"}</b></div>
+        <div><small>Alarm indicator</small><b className={board?.alarm?"amber":""}>{board?.alarm==null?"Unknown":board.alarm?"ON":"OFF"}</b></div>
         <div><small>Vision input</small><b>{r?.vision??"Unknown"}</b></div>
       </div>
     </section>
     {context && <section className="panel fusion-context">
-      <div className="heading"><h2><ScanLine/>QNX fusion</h2><span className="origin">Advisory</span></div>
+      <div className="heading"><h2><ScanLine/>QNX fusion</h2><span className="origin">{owner && result?.predictive?"Predictive demo":"Context"}</span></div>
       <strong className={context.activity==="INSUFFICIENT CONTEXT"?"muted":"mint"}>{context.activity}</strong>
       <p>{context.mouse_gap_ms<0?"Mouse unavailable":"Mouse receipt gap · "+context.mouse_gap_ms+" ms"}
         {context.dwell_ms>0?" · Near zone "+(context.dwell_ms/1000).toFixed(1)+" s":""}</p>

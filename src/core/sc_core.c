@@ -5,11 +5,11 @@
 
 static const char *const state_names[] = {"LOCKED", "READY", "RUNNING"};
 static const char *const reason_names[] = {"OK", "BOOT", "STALE", "ESTOP", "REVERSE", "SOURCE_LOST",
-                                          "SESSION", "ZONE_ENTRY", "VISION_LOST"};
+                                          "SESSION", "ZONE_ENTRY", "VISION_LOST", "PAUSED_REACH", "REVERSAL_REACH", "HELP"};
 static const char *const event_names[SC_EV_COUNT] = {
     "SAMPLE", "HEARTBEAT", "TICK", "RESET", "START", "ESTOP",
     "RELEASE", "REVERSE", "SOURCE_LOST", "SESSION", "BAD_FRAME", "UI_DOWN",
-    "ZONE_ENTRY", "VISION_LOST"};
+    "ZONE_ENTRY", "VISION_LOST", "PAUSED_REACH", "REVERSAL_REACH", "HELP", "CHECK_OK", "NO_REPLY"};
 
 const char *sc_state_name(sc_state_t s) { return (unsigned)s < 3u ? state_names[s] : "?"; }
 const char *sc_reason_name(sc_reason_t r) {
@@ -132,11 +132,21 @@ sc_output_t sc_step(sc_core_t *c, const sc_event_t *ev, uint32_t now_ms)
     case SC_EV_REVERSE:
         lock(c, SC_R_REVERSE);
         break;
+    case SC_EV_CHECK_OK:
+    case SC_EV_NO_REPLY:
+        break;
+    case SC_EV_HELP:
+        if (c->state != SC_LOCKED) lock(c, SC_R_HELP);
+        break;
+    case SC_EV_PAUSED_REACH:
+    case SC_EV_REVERSAL_REACH:
     case SC_EV_ZONE_ENTRY:
     case SC_EV_VISION_LOST:
         /* A remains a heartbeat-only comparison. Preserve an earlier lock. */
         if (c->mode == SC_MODE_B_FRESHNESS && c->state != SC_LOCKED)
-            lock(c, ev->type == SC_EV_ZONE_ENTRY ? SC_R_ZONE_ENTRY : SC_R_VISION_LOST);
+            lock(c, ev->type == SC_EV_PAUSED_REACH ? SC_R_PAUSED_REACH :
+                    ev->type == SC_EV_REVERSAL_REACH ? SC_R_REVERSAL_REACH :
+                    ev->type == SC_EV_ZONE_ENTRY ? SC_R_ZONE_ENTRY : SC_R_VISION_LOST);
         break;
     case SC_EV_SOURCE_LOST:
         c->source_lost = true;

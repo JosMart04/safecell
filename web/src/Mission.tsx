@@ -100,7 +100,7 @@ export function FaultLab({frame}:{frame:Frame|null}) {
   const passed=lab?.cases.filter(x=>x.verdict==="PASS").length??0
   return <section className="fault-console">
     <div className="panel fault-toolbar">
-      <div><h2><FlaskConical/>Isolated experiments <span className="mint">{passed} / {lab?.cases.length??8} passed</span></h2>
+      <div><h2><FlaskConical/>Isolated experiments <span className="mint">{passed} / {lab?.cases.length??12} passed</span></h2>
         <p role="status">{!lab?"Waiting for the local test runner…":busy?"Lab running. Camera controls resume when the test guest closes.":
           !idle?"Stop both cameras and wait for the supervised simulator to lock before testing.":
           "Synthetic inputs only. The suite boots two guests in sequence. Results last until the dashboard restarts."}</p>
@@ -111,7 +111,7 @@ export function FaultLab({frame}:{frame:Frame|null}) {
     </div>
     <div className="fault-cards">{lab?.cases.map((test,i)=>
       <article key={test.id} className={"panel fault-card "+test.verdict.toLowerCase()}>
-        <div className="heading"><span>TEST 0{i+1} · {test.id==="camera"?"SUPERVISED":"REFERENCE"}</span>
+        <div className="heading"><span>TEST {String(i+1).padStart(2,"0")} · {["camera","reach","reversal","control","response"].includes(test.id)?"SUPERVISED":"REFERENCE"}</span>
           <b>{test.verdict}</b></div>
         <h2>{test.title}</h2>
         <p>{test.expected}</p>

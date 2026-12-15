@@ -16,8 +16,8 @@ static uint32_t local_ms(void)
 
 static void report(board_t *b)
 {
-    printf("!%u %u %u %u %u %u %u %u %u %u\n", b->boot, b->epoch, b->session,
-           b->seq, b->ack, b->state, b->stop, b->photo, b->expiries, b->rejected);
+    printf("!%u %u %u %u %u %u %u %u %u %u %u\n", b->boot, b->epoch, b->session,
+           b->seq, b->ack, b->state, b->stop, b->photo, b->expiries, b->rejected, b->alarm);
 }
 
 int main(void)

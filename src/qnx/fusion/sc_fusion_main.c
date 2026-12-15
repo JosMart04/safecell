@@ -6,12 +6,12 @@
 #include <string.h>
 #include "sc_fusion.h"
 #include "sc_prediction.h"
-#include "sc_context.h"
+#include "sc_motion.h"
 #ifdef __QNXNTO__
 #include "sc_ipc.h"
 
 static int report(int coid, const observation_t *o, const fusion_result_t *r, uint64_t previous,
-                  uint32_t *stream)
+                  uint32_t *stream, int pattern)
 {
     request_t m = request(VISION);
     status_t reply;
@@ -21,7 +21,8 @@ static int report(int coid, const observation_t *o, const fusion_result_t *r, ui
     m.value = !r->distance ? V_ENTRY :
               r->age >= SC_VISION_MS || !o->calibrated ? V_STALE :
               o->quality != VISIBLE || r->distance < 0 ? V_UNCERTAIN :
-              r->distance <= SC_WARNING_PX ? V_NEAR : V_TRACKED;
+              o->intervention && pattern ? (pattern == 1 ? V_REACH : V_REVERSAL) :
+              r->distance <= sc_band(o) ? V_NEAR : V_TRACKED;
     if (ask(coid, m, &reply)) return -1;
     *stream = reply.vision_stream;
     return 0;
@@ -33,13 +34,19 @@ static int parse(char *line, observation_t *o, context_input_t *aux, bool *paire
     int *fields[] = {&o->mode,&o->session,&o->seq,&o->now,&o->capture,&o->captured,
         &o->quality,&o->calibrated,&o->zone_x,&o->zone_y,&o->zone_w,&o->zone_h,
         &o->mouse,&o->counts,&o->microns,&o->photo,&o->action,&o->hands,
-        &aux->motion,&aux->sequence,&aux->gap,&aux->view,&aux->skew};
+        &aux->motion,&aux->sequence,&aux->gap,&aux->view,&aux->skew,
+        &o->band,&o->intervention,&o->feed};
     char *token = strtok(line, " \n");
     if (!token) return 0;
-    *paired = !strcmp(token,"SC5");
-    int header = *paired ? 23 : 18;
+    bool bench = !strcmp(token,"SC6"), extended = !strcmp(token,"SC7");
+    if (bench) {
+        fields[18]=&o->lateral; fields[19]=&o->fixed; fields[20]=&o->reports;
+    }
+    *paired = extended || !strcmp(token,"SC5");
+    int header = extended ? 26 : bench ? 21 : *paired ? 23 : 18;
     o->tracked = *paired || !strcmp(token,"SC4");
-    if (!o->tracked && strcmp(token,"SC3")) return 0;
+    if (!bench && !o->tracked && strcmp(token,"SC3")) return 0;
+    if (bench) o->fixed = -1;
     int stride = o->tracked ? 43 : 42;
     int count = 0;
     while ((token = strtok(NULL," \n"))) {
@@ -64,12 +71,18 @@ static int parse(char *line, observation_t *o, context_input_t *aux, bool *paire
         count++;
     }
     return o->hands >= 0 && o->hands <= SC_MAX_HANDS && count == header + o->hands * stride &&
+           (!bench || (o->mode == BENCH && !o->hands && o->fixed >= 0 && o->fixed <= 1 &&
+             o->lateral >= -1000000 && o->lateral <= 1000000 && o->reports >= 0)) &&
+           (!extended || (o->band >= 10 && o->band <= 180 && o->intervention >= 0 &&
+             o->intervention <= 1 && o->feed >= 0 && o->feed <= 2 && (!o->feed || aux->motion))) &&
            (!*paired || (o->mode == CAMERA && sc_context_valid(*aux)));
 }
 
 int main(int argc, char **argv)
 {
     fusion_t f = {0};
+    motion_t motion = {0};
+    reach_t reach = {0};
     trend_history_t history = {0};
     context_history_t context = {0};
 #ifdef __QNXNTO__
@@ -88,7 +101,7 @@ int main(int argc, char **argv)
 #endif
     char line[1024];
     while (fgets(line, sizeof line, stdin)) {
-        observation_t o = {0};
+        observation_t o = {.fixed=-1};
         context_input_t aux = {0};
         bool paired = false;
         fusion_result_t r;
@@ -103,16 +116,20 @@ int main(int argc, char **argv)
             puts("{\"error\":\"INVALID\"}");
         } else {
             uint32_t stream = 0;
+            prediction_t p = sc_predict(&history, &o, &r);
+            int pattern = sc_reach(&reach, &o, p, aux);
+            char metrics[350]="";
+            if (o.fixed >= 0) sc_motion(&motion,&o,metrics,sizeof metrics);
+            if (o.band) snprintf(metrics,sizeof metrics,",\"band\":%d,\"predictive\":%d,\"pattern\":\"%s\"",
+                                o.band,o.intervention,pattern==1?"PAUSED_REACH":pattern==2?"REVERSAL_REACH":"NONE");
 #ifdef __QNXNTO__
             if (coid != -1) {
                 if (o.mode != CAMERA || o.session != 1 || o.capture <= last ||
-                    report(coid, &o, &r, previous, &stream)) return 3;
+                    report(coid, &o, &r, previous, &stream, pattern)) return 3;
                 previous = now_ms();
                 r.state = "SUPERVISED";
             }
 #endif
-            /* Never feed predictions back to report() or the permit core. */
-            prediction_t p = sc_predict(&history, &o, &r);
             char extra[320]="", eta[24]="null", ray[70]="null";
             if (o.tracked) {
                 if (p.eta >= 0) {
@@ -136,9 +153,9 @@ int main(int argc, char **argv)
             printf("{\"session\":%d,\"seq\":%d,\"capture\":%d,\"age\":%d,"
                    "\"vision\":\"%s\",\"distance\":%s,\"motion\":\"%s\","
                    "\"reference\":\"%s\",\"counts\":%d,\"position_um\":%s,"
-                   "\"reverse\":%s,\"state\":\"%s\",\"first\":\"%s\",\"fault\":\"%s\"%s%s}\n",
+                   "\"reverse\":%s,\"state\":\"%s\",\"first\":\"%s\",\"fault\":\"%s\"%s%s%s}\n",
                    o.session,o.seq,o.capture,r.age,r.vision,distance,r.motion,r.reference,
-                   r.counts,position,r.reverse?"true":"false",r.state,r.first,r.fault,extra,detail);
+                   r.counts,position,r.reverse?"true":"false",r.state,r.first,r.fault,extra,detail,metrics);
         }
         fflush(stdout);
     }

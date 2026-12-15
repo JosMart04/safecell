@@ -97,6 +97,20 @@ static void feed(sc_event_t ev, uint64_t now, uint64_t capture, enum trigger tri
         mark(10, &pair.b, cause);
     }
     if (state.a != pair.a.state || state.reason_a != pair.a.reason) mark(11, &pair.a, cause);
+    /* No external I/O here. The independent UI may disappear during a check. */
+    if (ev.type == SC_EV_ZONE_ENTRY && state.b == SC_RUNNING &&
+        pair.b.reason == SC_R_ZONE_ENTRY && state.response != R_CHECK) {
+        state.response = R_CHECK;
+        state.response_id = state.id + 1;
+        state.deadline = now + 10000;
+    } else if (ev.type == SC_EV_HELP) {
+        if (state.response != R_CHECK) state.response_id = state.id + 1;
+        state.response = R_HELP;
+        state.deadline = 0;
+    } else if (ev.type == SC_EV_CHECK_OK || ev.type == SC_EV_NO_REPLY) {
+        state.response = ev.type == SC_EV_CHECK_OK ? R_CLOSED : R_TIMEOUT;
+        state.deadline = 0;
+    }
     refresh(now);
     if (ev.type == SC_EV_SAMPLE && !accepted) ++state.rejected;
     state.renew = accepted && state.b == SC_RUNNING;
@@ -108,6 +122,10 @@ static void feed(sc_event_t ev, uint64_t now, uint64_t capture, enum trigger tri
  * A brief missed detection cannot extend the last observation's deadline. */
 static void expire_vision(uint64_t now, enum trigger trigger)
 {
+    if (state.response == R_CHECK && now >= state.deadline) {
+        ++state.generation;
+        feed((sc_event_t){.type=SC_EV_NO_REPLY}, now, 0, trigger);
+    }
     if (vision_until && now >= vision_until) {
         vision_until = 0;
         state.vision = V_STALE;
@@ -118,7 +136,7 @@ static void expire_vision(uint64_t now, enum trigger trigger)
 
 static int vision_input(request_t m, struct _msg_info *info, uint64_t now)
 {
-    if (m.session != state.session || !m.seq || m.value < V_TRACKED || m.value > V_STALE ||
+    if (m.session != state.session || !m.seq || m.value < V_TRACKED || m.value > V_REVERSAL ||
         !m.cursor || m.cursor > m.time_ms) return EINVAL;
     if (camera == -1) {
         if (state.vision_stream == UINT32_MAX) return EOVERFLOW;
@@ -140,6 +158,11 @@ static int vision_input(request_t m, struct _msg_info *info, uint64_t now)
         vision_until = 0;
         if (pair.b.state != SC_LOCKED)
             feed((sc_event_t){SC_EV_VISION_LOST, m.session, m.seq, m.value}, now, m.cursor, VISION_IPC);
+    } else if (m.value == V_REACH || m.value == V_REVERSAL) {
+        vision_until = 0;
+        if (pair.b.state != SC_LOCKED)
+            feed((sc_event_t){m.value == V_REACH ? SC_EV_PAUSED_REACH : SC_EV_REVERSAL_REACH,
+                              m.session, m.seq, m.value}, now, m.cursor, VISION_IPC);
     } else if (m.value == V_TRACKED || m.value == V_NEAR) {
         /* The previous QNX reply precedes acquisition of this frame. */
         vision_until = m.cursor + SC_VISION_MS;
@@ -149,7 +172,8 @@ static int vision_input(request_t m, struct _msg_info *info, uint64_t now)
 
 static bool operator_action(int32_t action)
 {
-    return action == SC_EV_RESET || action == SC_EV_START || action == SC_EV_ESTOP ||
+    return action == SC_EV_HELP || action == SC_EV_CHECK_OK ||
+           action == SC_EV_RESET || action == SC_EV_START || action == SC_EV_ESTOP ||
            action == SC_EV_RELEASE || action == SC_EV_SESSION;
 }
 
@@ -203,6 +227,11 @@ static int handle(request_t m, struct _msg_info *info, uint64_t now)
     case COMMAND:
         if (!operator_action(m.value)) return EINVAL;
         if (m.session != state.session || m.cursor != state.generation) return ESTALE;
+        bool open = state.response != R_IDLE && state.response != R_CLOSED;
+        if ((m.value == SC_EV_HELP || m.value == SC_EV_CHECK_OK) &&
+            (!observation || (m.value == SC_EV_CHECK_OK ? !open :
+             (state.response == R_HELP || state.response == R_TIMEOUT)))) return EINVAL;
+        if (open && (m.value == SC_EV_RESET || m.value == SC_EV_START)) return EAGAIN;
         if (observation && (m.value == SC_EV_RESET || m.value == SC_EV_START) &&
             (state.vision != V_TRACKED || !vision_until || source == -1 ||
              sc_ref_age(&pair.b, now) >= state.limit ||

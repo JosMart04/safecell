@@ -15,6 +15,7 @@ static void fence(board_t *b, unsigned cause)
 void tick(board_t *b, uint32_t now, bool stop, bool photo)
 {
     b->photo = photo;
+    if (b->alarm && now-b->alarm_since >= 1500) b->alarm = false;
     if (b->state == EXHAUSTED) return;
     /* Detect a stalled local loop before processing queued traffic on resume. */
     if (b->state == ACTIVE &&
@@ -25,6 +26,11 @@ void tick(board_t *b, uint32_t now, bool stop, bool photo)
     b->last_tick = now;
     if (stop && !b->stop) fence(b, STOPPED);
     b->stop = stop;
+    if (b->was_active && b->state != ACTIVE) {
+        b->alarm_since = now;
+        b->alarm = true;
+    }
+    b->was_active = b->state == ACTIVE;
 }
 
 int receive(board_t *b, uint32_t now, frame_t f, char *reply)
@@ -52,10 +58,13 @@ int receive(board_t *b, uint32_t now, frame_t f, char *reply)
                                       && session == b->session)) goto rejected;
         if (b->state != ARMED || b->session != session) fence(b, ARMED);
         b->session = session;
+        tick(b, now, b->stop, b->photo);
     } else if (f.type == 'P' && session == b->session &&
                (b->state == ARMED || b->state == ACTIVE)) {
         b->since = s.time;
         b->state = ACTIVE;
+        b->was_active = true;
+        b->alarm = false;
     } else goto rejected;
     b->ack = seq;
     return 0;

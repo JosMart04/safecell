@@ -138,6 +138,44 @@ def cases():
     return frames
 
 
+def prevention(process):
+    # SC6 is the independent mouse stream. No camera frame can manufacture a feed event.
+    rows = []
+    for session, counts in enumerate(([0,20,40,60,60,60,60,60], [0,20,40,60,40],
+                                        [0,20,40,60,40], [0,20,40,60,40]), 1):
+        for i, n in enumerate(counts):
+            rows.append(Observation(session,i+1,i*50,i+1,i*50,[],mode=3,counts=n,
+                                    photo=-1,quality=0,extension=(i*40 if session==4 else 0,int(session!=3),i)))
+    out = [r["kinematics"] for r in process(b"".join(o.encode() for o in rows))]
+    assert out[4]["event"] == "ABRUPT STOP" and out[7]["feed"] == 1
+    assert out[12]["feed"] == 2 and out[12]["mm"] == 10
+    assert out[17]["feed"] == 0 and out[22]["event"] == "LATERAL DRIFT"
+    assert out[22]["feed"] == 0
+    rows = []
+    def path(seq, xs, feed=1, y=245, gap=10, band=55):
+        for i, x in enumerate(xs,1):
+            hand = {"track":1, "points":[[x,y]]*21}
+            rows.append(Observation(seq,i,100*i,i,100*i,[hand],mode=2,mouse=0,photo=-1,
+                                    tracked=True,context=(3 if feed==2 else 1,i,gap,0,-1),
+                                    extension=(band,1,feed)))
+    path(1,[340,360,380,400])
+    path(2,[340,360,380,360])
+    path(3,[340,360,380,400],y=160)
+    path(4,[340,360,380,400],2)
+    path(5,[400,380,360,340],2)
+    path(6,[340,360,380,400],gap=200)
+    path(7,[340,360,380,400],feed=0,band=20)
+    path(8,[340,360,380,400],band=181)
+    out = process(b"".join(o.encode() for o in rows))
+    assert [r["pattern"] for r in out[:28]].count("PAUSED_REACH") == 1
+    assert out[3]["pattern"] == "PAUSED_REACH" and out[3]["distance"] == 30
+    assert all(out[i]["prediction"] == out[4+i]["prediction"] for i in range(3))
+    assert out[15]["pattern"] == "REVERSAL_REACH"
+    assert sum(r["pattern"] != "NONE" for r in out[:28]) == 2
+    assert out[27]["vision"] == "HAND TRACKED" and all("error" in r for r in out[28:])
+    print("PASS  F12–F19 projected reach, turn, tangent, reversal, stale feed, calibration and lateral noise")
+
+
 def verify(guest=None):
     def process(payload):
         data = subprocess.check_output(HOST, input=payload, timeout=10)
@@ -222,10 +260,11 @@ def verify(guest=None):
     assert any(r["vision"] == "ZONE ENTRY" for r in outputs)
     assert any(r["vision"] == "NO HAND DETECTED" for r in outputs)
     print(f"PASS  OpenCV Zoo clip, {sum(bool(o.hands) for o in clip)}/70 frames with landmarks")
-    if guest:
-        print("PASS  Host and QNX outputs are byte-identical for all eleven streams")
     predictions(process)
     compare_warnings(process)
+    prevention(process)
+    if guest:
+        print("PASS  Host and QNX outputs are byte-identical across fusion streams")
 
 
 if __name__ == "__main__":

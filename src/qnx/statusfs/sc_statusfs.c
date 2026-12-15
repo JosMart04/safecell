@@ -5,7 +5,7 @@
 
 typedef struct {
     iofunc_ocb_t base;
-    char data[1024];
+    char data[1536];
     int length;
 } snapshot_t;
 

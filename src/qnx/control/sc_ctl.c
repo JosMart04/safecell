@@ -7,7 +7,9 @@ int main(int argc, char **argv)
     sc_event_type_t action = SC_EV_COUNT;
     if (argc < 2 || argc > 3) return 2;
     if (strcmp(argv[1], "status") && sc_event_from_name(argv[1], &action)) return 2;
-    bool guarded = argc == 3 && (action == SC_EV_RESET || action == SC_EV_START);
+    bool response = action == SC_EV_HELP || action == SC_EV_CHECK_OK;
+    if (response && argc != 3) return 2;
+    bool guarded = argc == 3 && (response || action == SC_EV_RESET || action == SC_EV_START);
     if (!guarded && (action == SC_EV_SESSION) != (argc == 3)) return 2;
     int coid = name_open(SC_NAME, 0);
     if (coid == -1) {
@@ -40,7 +42,7 @@ int main(int argc, char **argv)
             return 3;
         }
     }
-    char buf[1024];
+    char buf[1536];
     format(buf, sizeof buf, &st, NULL);
     fputs(buf, stdout);
     return 0;

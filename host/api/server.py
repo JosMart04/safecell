@@ -8,7 +8,8 @@ import os
 from secrets import token_hex
 import subprocess
 from threading import Lock, Thread
-from time import monotonic
+from time import monotonic, time
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
@@ -29,7 +30,9 @@ EMPTY_ACK = dict(board_ack=None, board_boot=None, board_epoch=None,
 def incident_name(event, recent):
     reason = event["reason"]
     if reason != "STALE":
-        return {"ZONE_ENTRY": "Zone entry", "VISION_LOST": "Tracking lost",
+        return {"PAUSED_REACH": "Hand approaching during a feed pause",
+                "REVERSAL_REACH": "Hand approaching during a rapid reversal", "HELP": "Manual request",
+                "ZONE_ENTRY": "Zone entry", "VISION_LOST": "Tracking lost",
                 "SOURCE_LOST": "Source disconnected"}.get(reason, reason.replace("_", " ").title())
     # A rejection counter alone can also mean a corrupt or delayed sample.
     for r in reversed(recent):
@@ -69,7 +72,8 @@ class Monitor:
         # QNX stream ID prevents capture-number reuse across reconnects.
         with self.lock:
             slot = self.frame_slot(row["vision_stream"], row["capture"])
-            slot.update(channel=channel, workpiece=row.get("workpiece"), context=row.get("context"), **{k: row[k] for k in (
+            slot.update(channel=channel, pattern=row.get("pattern"), predictive=row.get("predictive"),
+                        band=row.get("band"), workpiece=row.get("workpiece"), context=row.get("context"), **{k: row[k] for k in (
                 "capture", "captured_ms", "vision", "distance", "quality", "zone",
                 "hands", "prediction", "skipped")})
 
@@ -107,7 +111,7 @@ class Monitor:
                 prev = None
             event = self.annotate(event, prev)
             if (not prev or any(prev.get(k) != event.get(k) for k in
-                                ("b", "reason", "a", "vision", "rejected", "denied", "malformed", "lost"))
+                                ("b", "reason", "a", "vision", "response", "rejected", "denied", "malformed", "lost"))
                     or event["event"] in ("START", "RESET", "SESSION", "RELEASE", "ESTOP")):
                 self.timeline.appendleft({k: event.get(k) for k in (
                     "id", "ms", "trigger", "event", "a", "b", "reason", "permit", "vision")})
@@ -136,7 +140,9 @@ class Monitor:
                     incident["name"] = "Total silence"
                 # A manual restart may take longer than the five-second post-roll.
                 manual = (self.profile == "SUPERVISED" and not incident["recovered"]
-                          and event["event"] in ("RESET", "START"))
+                          and (event["event"] in ("RESET", "START") or
+                               (event["event"] in ("CHECK_OK", "HELP", "NO_REPLY")
+                                and event.get("response_id") == lock.get("response_id"))))
                 if (manual or ms - incident["ms"] <= 5000) and event["id"] > incident["id"]:
                     if len(incident["rows"]) < 6144:
                         if manual:
@@ -173,7 +179,7 @@ class Monitor:
             current_frame = (latest.get("_frame") or {}) if latest and latest.get("vision") not in (
                 "STALE", "WAITING", "OFF") else {}
             return {"run_id": self.run, "mode": "SIMULATION",
-                    "fusion": current_frame.get("context"),
+                    "fusion": current_frame.get("context"), "pattern": current_frame.get("pattern"),
                     "timeline": list(self.timeline) if online else [],
                     "origin": "MIXED" if self.profile == "SUPERVISED" or (self.board and not self.feedback) else "SIMULATED",
                     "profile": self.profile,
@@ -203,6 +209,10 @@ class Monitor:
                         row.update(frame_key=key, camera=frame["channel"] if frame else None,
                                    activity=context.get("activity"), views=context.get("views"),
                                    view_gap_ms=context.get("view_gap_ms"), dwell_ms=context.get("dwell_ms"),
+                                   pattern=(frame or {}).get("pattern"), predictive=(frame or {}).get("predictive"),
+                                   warning_px=(frame or {}).get("band"), mouse_y=motion.get("y"),
+                                   feed_event=motion.get("kinematics",{}).get("event"),
+                                   feed_speed=motion.get("kinematics",{}).get("speed"),
                                    mouse_x=motion.get("x"), mouse_direction=motion.get("direction"),
                                    mouse_receive_gap_ms=motion.get("receive_gap_ms"),
                                    trend=frame["prediction"]["trend"] if frame else None,
@@ -212,13 +222,32 @@ class Monitor:
         raise HTTPException(404, "Capture unavailable or expired")
 
 
+def call_state(frame):
+    """Receive only an expiring outcome. No contacts or commands enter the API."""
+    try:
+        data = json.loads(Path("build/h4/private-call.json").read_text())
+        elapsed = time() - data["time"]
+        state = data["state"]
+        if frame["run_id"] == data["run"] and frame["connected"]:
+            if state in ("ARMED", "DRILL_READY") and 0 <= elapsed < 2:
+                return state
+            if (state in ("REQUEST_SENT", "SIMULATED", "UNAVAILABLE") and 0 <= elapsed < 300
+                    and frame["current"]["response"] == "HELP"
+                    and data["incident"] == frame["current"]["response_id"]):
+                return state
+    except (ValueError, KeyError, TypeError, OSError):
+        pass
+    return "DISARMED"
+
+
 def application(monitor, static=True, observer=None, guard=None):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
 
     def live_frame():
         lab = getattr(guard, "lab", None)
-        return {**monitor.snapshot(), "primary_camera": guard.primary if guard else None,
+        frame = monitor.snapshot()
+        return {**frame, "contact": call_state(frame) if guard else "DISARMED", "primary_camera": guard.primary if guard else None,
                 "lab_running": bool(lab and lab.running)}
 
     @app.get(API + "/status")

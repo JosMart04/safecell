@@ -11,11 +11,14 @@ typedef struct { int x, y; } point_t;
 typedef struct {
     int mode, session, seq, now, capture, captured, quality;
     int calibrated, zone_x, zone_y, zone_w, zone_h;
+    int band, intervention, feed, lateral, fixed, reports;
     int mouse, counts, microns, photo, action, hands;
     int track[SC_MAX_HANDS];
     bool tracked;
     point_t joints[SC_MAX_HANDS][SC_POINTS];
 } observation_t;
+
+static inline int sc_band(const observation_t *o) { return o->band ? o->band : SC_WARNING_PX; }
 
 typedef struct {
     int session, seq, time, mode, capture, captured;

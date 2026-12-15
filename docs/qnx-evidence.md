@@ -144,6 +144,12 @@ These checks exercise SafeCell logic with injected time. Native kernel timer del
 
 ## Supervised simulator
 
-The [engineering showcase](showcase.md) adds QNX observation comparisons, native sender metadata and eight interactive fault experiments. The desktop console keeps the main run and experimental results separate. Inspect the [guest classifier](../src/core/sc_context.c), [native receive loop](../src/qnx/supervisor/sc_supervisor.c) and [isolated runner](../tools/qnx/fault_lab.py).
+The [engineering showcase](showcase.md) adds QNX observation comparisons, native sender metadata and twelve interactive fault experiments. The desktop console keeps the main run and experimental results separate. Inspect the [guest classifier](../src/core/sc_context.c), [native receive loop](../src/qnx/supervisor/sc_supervisor.c) and [isolated runner](../tools/qnx/fault_lab.py).
 
 Follow [the supervised demonstration](supervised.md) to run a second, live-clock test. The [integration test](../tests/controller/supervised.py) uses local OpenCV Zoo pixels, verifies the QNX fusion response, and checks the recorded `ZONE_ENTRY` event against the capture ID. It reads the guest permit and simulator output independently. The crossing keeps A running while B locks. It also exercises a paused stream, missing visibility, disconnect, refusal of stale commands and explicit recovery.
+
+## Prevention and response extension
+
+The [motion module](../src/core/sc_motion.c) runs in two typed guest instances. SC6 computes motion from counts. SC7 joins the classified feed with hand projection. A predictive match can only withdraw the simulator permit through the dedicated observation role. The [supervisor](../src/qnx/supervisor/sc_supervisor.c) owns the 10-second response check through the same monotonic timer as vision expiry. The existing operator role accepts generation-checked HELP and CHECK_OK. The camera cannot submit either action.
+
+Use [the file-fed verification](preventive-demo.md#evidence-checklist), [the isolated experiments](showcase.md#fault-lab) and [the response matrix](response-drill.md). A two-stream test once encountered VISION_LOST during arming and correctly refused START. Repeating without relaxing the deadline passed with both ownership orders. Treat scheduling and tracking variability as open physical validation items. A successful guest test is not a camera accuracy study.

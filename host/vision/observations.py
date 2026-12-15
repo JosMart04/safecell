@@ -31,6 +31,8 @@ class Observation:
     tracked: bool = False
     context: tuple | None = None
 
+    extension: tuple | None = None
+
     def encode(self):
         fields = [self.mode, self.session, self.seq, self.now, self.capture, self.captured,
                   self.quality, self.calibrated, *self.zone, self.mouse, self.counts,
@@ -39,11 +41,17 @@ class Observation:
             if not self.tracked or self.mode != 2 or len(self.context) != 5:
                 raise ValueError("Expected five camera context fields")
             fields.extend(self.context)
+        if self.extension is not None:
+            if len(self.extension) != 3 or (self.mode == 2 and self.context is None):
+                raise ValueError("Missing motion or camera configuration")
+            fields.extend(self.extension)
         for hand in self.hands:
             if self.tracked:
                 fields.append(hand["track"])
             fields.extend(n for xy in hand["points"] for n in xy)
         prefix = "SC5 " if self.context is not None else "SC4 " if self.tracked else "SC3 "
+        if self.extension is not None:
+            prefix = {3: "SC6 ", 2: "SC7 "}[self.mode]
         line = prefix + " ".join(map(str, fields)) + "\n"
         if len(line) > 1023:
             raise ValueError("Oversized snapshot")

@@ -31,7 +31,7 @@ context_result_t sc_context(context_history_t *h, const observation_t *o,
     bool fresh = o->session != h->session || o->capture > h->capture;
     bool visible = fresh && r->age < SC_VISION_MS && o->quality == VISIBLE && r->distance >= 0;
     int primary = !visible ? OBSCURED : !r->distance ? INSIDE :
-                  r->distance <= SC_WARNING_PX ? NEAR_ZONE : TRACKED;
+                  r->distance <= sc_band(o) ? NEAR_ZONE : TRACKED;
     context_result_t out = {"INSUFFICIENT CONTEXT", compare_views(primary, i), 0};
     if (!fresh || o->session != h->session || o->captured - h->stamp >= SC_VISION_MS)
         *h = (context_history_t){.session=o->session, .near_since=-1};

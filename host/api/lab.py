@@ -11,6 +11,10 @@ from host.api.bench import local
 CASES = {
     "freeze": ("Freeze acquisition", "Heartbeat A runs while stale data locks B."),
     "camera": ("Lose camera", "Tracking expires and the simulated output turns off."),
+    "reach": ("Feed pause and reach", "A projected hand path plus paused feed can lock B before entry."),
+    "reversal": ("Rapid reversal", "A projected reach during reversing motion interrupts the simulator."),
+    "control": ("Missing feed", "Unpaired motion cannot produce an early stop. Entry still locks B."),
+    "response": ("Unanswered check", "The QNX deadline expires without a browser. No phone is contacted."),
     "repeat": ("Repeat capture", "Duplicates are rejected and never renew a permit."),
     "serial": ("Drop serial link", "The controller lease expires without new grants."),
     "restart": ("Restart controller", "The boot ID changes and QNX loses the producer."),

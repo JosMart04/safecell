@@ -14,7 +14,8 @@ typedef struct {
     uint32_t boot, epoch, seq, session, ack, since, rejected, expiries;
     uint32_t response_ms, lease_ms, last_tick;
     unsigned state;
-    bool stop, photo;
+    bool stop, photo, was_active, alarm;
+    uint32_t alarm_since;
     sample_t recent[SC_WINDOW];
 } board_t;
 

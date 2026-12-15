@@ -1,8 +1,9 @@
+import {Motion, type Feed} from "./Motion"
 import {useEffect, useRef, useState, type ReactNode} from "react"
 import {Camera, Check, Copy, MousePointer2, Radio, Smartphone, Square, Volume2, VolumeX} from "lucide-react"
 import {Traces, Zone, tone, type Result} from "./Workcell"
 
-type Source=Result & {input?: {device:number,x:number,y:number,reports:number,connected:boolean},
+type Source=Result & Feed & {input?: {device:number,x:number,y:number,reports:number,connected:boolean},
   stats:{tracked:number,near:number,entry:number,samples:number}}
 type Live={acer?:Source,phone?:Source,mouse?:Source}
 type Counters=Source["stats"] & {active:boolean,stale:number,forward:number,reverse:number,reports:number}
@@ -187,7 +188,7 @@ function Feed({title,icon,row,phase="off",idle,actions,note}:{title:string,icon:
   </section>
 }
 
-function MousePanel({mouse,live}:{mouse:ReturnType<typeof useMouse>,live:Live}){
+function MousePanel({mouse,live,configure=false}:{configure?:boolean,mouse:ReturnType<typeof useMouse>,live:Live}){
   const pad=useRef<HTMLDivElement>(null)
   const input=live.mouse?.input
   return (
@@ -197,7 +198,7 @@ function MousePanel({mouse,live}:{mouse:ReturnType<typeof useMouse>,live:Live}){
         <div ref={pad} className="capture-pad" tabIndex={-1}>
           {mouse.phase==="live"?<><b>Capturing</b><span>Move the mouse. Press <kbd>Esc</kbd> to release.</span></>
             :mouse.phase==="pairing"?<><b>Connecting to QNX…</b><span>Press <kbd>Esc</kbd> to cancel.</span></>
-            :<><b>Relative motion</b><span>Advisory only · Forward is +X. No absolute position.</span></>}
+            :<><b>Relative motion</b><span>Browser capture is advisory. Calibrate a fixed USB sensor below.</span></>}
         </div>
         <div className="mouse-side">
           <button className={mouse.phase==="off"||mouse.phase==="error"?"primary":"secondary"} onClick={()=>{
@@ -209,6 +210,7 @@ function MousePanel({mouse,live}:{mouse:ReturnType<typeof useMouse>,live:Live}){
             <Copyable text="python tools/windows/bench.py mouse --seconds 300"/></details>
         </div>
       </div>
+      <Motion row={live.mouse} configure={configure}/>
       <div className="board-stats">{[
         ["QNX direction",live.mouse?.motion],["X counts",input?.x],["Y counts",input?.y],["Motion reports",input?.reports],
         ["Photoelectric origin","Not connected"]].map(([title,value])=><div key={title}><small>{title}</small><b>{value??"—"}</b></div>)}</div>
@@ -234,7 +236,7 @@ export function SupervisedMouse(){
     connectView()
     return ()=>{closed=true;clearTimeout(retry);clearTimeout(expiry);ws.close()}
   },[])
-  return <MousePanel mouse={mouse} live={live}/>
+  return <MousePanel mouse={mouse} live={live} configure/>
 }
 
 export function Bench(){

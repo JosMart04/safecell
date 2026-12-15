@@ -22,6 +22,10 @@ _Static_assert(CONFIG_SC_LED_PIN != CONFIG_SC_STOP_PIN && CONFIG_SC_LED_PIN != C
 
 static void init_board(uint32_t boot)
 {
+#ifdef CONFIG_SC_ALARM_BENCH
+    ESP_ERROR_CHECK(gpio_set_level(GPIO_NUM_33, 0));
+    ESP_ERROR_CHECK(gpio_set_direction(GPIO_NUM_33, GPIO_MODE_OUTPUT));
+#endif
     ESP_ERROR_CHECK(gpio_set_level(CONFIG_SC_LED_PIN, 0));
     ESP_ERROR_CHECK(gpio_set_direction(CONFIG_SC_LED_PIN, GPIO_MODE_OUTPUT));
     gpio_config_t inputs = {.pin_bit_mask=(1ULL << CONFIG_SC_STOP_PIN) | (1ULL << CONFIG_SC_PHOTO_PIN),
@@ -34,6 +38,9 @@ static void refresh(void)
 {
     tick(&board, millis(), gpio_get_level(CONFIG_SC_STOP_PIN), !gpio_get_level(CONFIG_SC_PHOTO_PIN));
     ESP_ERROR_CHECK(gpio_set_level(CONFIG_SC_LED_PIN, board.state == ACTIVE));
+#ifdef CONFIG_SC_ALARM_BENCH
+    ESP_ERROR_CHECK(gpio_set_level(GPIO_NUM_33, board.alarm));
+#endif
 }
 #else
 static void init_board(uint32_t boot)

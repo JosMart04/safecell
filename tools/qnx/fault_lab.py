@@ -81,7 +81,7 @@ def track(stream, ready, stop):
     raise TimeoutError("No injection requested")
 
 
-def lose_camera(g, board, ssh):
+def lose_camera(g, board, ssh, case):
     with sp.Popen([*ssh, f"cd {REMOTE} && on -T sc_guard_t -p 12 ./sc-fusion --guard"],
                   stdin=sp.PIPE, stdout=sp.PIPE, bufsize=0) as proc:
         try:
@@ -98,6 +98,46 @@ def lose_camera(g, board, ssh):
                 finally:
                     stop.set()
                 count = producer.result()
+            if case != "camera":
+                stream = Guest(proc)
+                def submit(x, i, feed):
+                    capture = count+i
+                    hand = {"track":2, "points":[[x,240]]*21}
+                    mouse = (3 if feed == 2 else 1, capture, 10) if feed else (0,0,-1)
+                    obs = Observation(1,capture,capture*50,capture,capture*50,[hand],mode=2,
+                                      mouse=0,photo=-1,tracked=True,context=(*mouse,0,-1),
+                                      extension=(55,1,feed))
+                    return json.loads(stream.run(obs.encode().decode().strip()))
+                feed = {"reach":1,"reversal":2}.get(case,0)
+                for i,x in enumerate((330,350,370,390),1):
+                    row = submit(x,i,feed)
+                    if i < 4:
+                        require(row["pattern"]=="NONE","Premature pattern")
+                    sleep(.05)
+                if feed:
+                    reason = "PAUSED_REACH" if feed == 1 else "REVERSAL_REACH"
+                    require(row["pattern"] == reason and row["distance"] == 40, "Projection mismatch")
+                    g.status(b="LOCKED",permit=0,first=reason,response="IDLE")
+                    board.wait(state=ARMED, alarm=1)
+                    return f"{reason} at 40 px · no entry · permit 0 · output OFF · alarm ON"
+                require(row["pattern"]=="NONE","Missing feed produced a pattern")
+                g.status(b="RUNNING",permit=1)
+                submit(440,5,0)
+                check = g.status(b="LOCKED",first="ZONE_ENTRY",response="CHECK",permit=0)
+                board.wait(state=ARMED)
+                if case == "response":
+                    sleep(10.25)
+                    after = g.status(response="NO_REPLY", permit=0, first="ZONE_ENTRY")
+                    require(after["ms"] >= check["deadline"] and after["response_id"]==check["response_id"],
+                            "Wrong response window")
+                    check = after
+                closed = g.status("CHECK_OK "+str(check["generation"]), response="CLOSED", permit=0)
+                if case == "response":
+                    manual = g.status("HELP "+str(closed["generation"]),response="HELP",permit=0)
+                    require(manual["response_id"] > check["response_id"],"Manual incident ID reused")
+                    g.status("CHECK_OK "+str(manual["generation"]), response="CLOSED", permit=0)
+                return ("QNX deadline → NO_REPLY · acknowledged · still locked" if case=="response" else
+                        "Missing feed → no projection lock · observed entry → CHECK · output OFF")
             # Keep the guard connected but silent to rule out a disconnect pulse.
             sleep(.55)
             row = g.status(b="LOCKED", permit=0, first="VISION_LOST", vision="STALE")
@@ -109,8 +149,8 @@ def lose_camera(g, board, ssh):
 
 
 def exercise(case, g, b, vm, ssh):
-    if case == "camera":
-        return lose_camera(g, b, ssh)
+    if case in GUARDED:
+        return lose_camera(g, b, ssh, case)
     before = g.status(b="RUNNING", permit=1)
     b.wait(state=ACTIVE)
     if case == "observer":
@@ -173,10 +213,13 @@ def exercise(case, g, b, vm, ssh):
     return observed + f" · recovered via session {g.session}, Reset, Start"
 
 
+GUARDED = {"camera", "reach", "reversal", "control", "response"}
+
+
 def run(selected):
     # Separate the guarded experiment so vision cannot explain any acquisition lock.
     for camera in (False, True):
-        keys = [k for k in CASES if selected in ("all", k) and (k == "camera") == camera]
+        keys = [k for k in CASES if selected in ("all", k) and (k in GUARDED) == camera]
         if not keys:
             continue
         emit(keys[0], "BOOTING", "Starting a private QNX snapshot and a fresh simulator")

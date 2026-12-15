@@ -29,3 +29,5 @@ The tested host used Ubuntu 24.04 on Windows with WSL2. Windows and QNX remain s
 [Python requirements](host/api/requirements.txt) and the [npm lockfile](web/package-lock.json) record the dashboard packages. The built dashboard includes original license notices for its bundled libraries in `notices.txt`, linked from About. No fonts, scripts or services are loaded from a CDN.
 
 First aid materials are external references. The original summaries in the guide link to the relevant publications and imply no endorsement. The demo requires no medical cloud service. Where supported, browser camera, phone-handler and local speech interfaces use the host platform facilities.
+
+Private studio builds may use [ElevenLabs speech synthesis](https://elevenlabs.io/docs/api-reference/text-to-speech/convert) as an optional external service. The public repository does not distribute a voice model or those recordings. Generated studio files are excluded from the MIT grant. See [the local rendering procedure](docs/response-drill.md#voice-assets).

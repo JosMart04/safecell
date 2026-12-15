@@ -8,7 +8,8 @@
 static inline int format(char *buf, size_t size, const status_t *s, const record_t *r)
 {
     char sample[16] = "null", hb[16] = "null";
-    static const char *const vision[] = {"OFF", "WAITING", "TRACKED", "WARNING", "ENTRY", "UNCERTAIN", "STALE"};
+    static const char *const vision[] = {"OFF", "WAITING", "TRACKED", "WARNING", "ENTRY", "UNCERTAIN", "STALE", "PAUSED_REACH", "REVERSAL_REACH"};
+    static const char *const response[] = {"IDLE", "CHECK", "HELP", "NO_REPLY", "CLOSED"};
     static const char *const triggers[] = {"IPC", "IPC_CHECK", "TIMER_PULSE", "DISCONNECT_PULSE", "VISION_IPC", "OTHER_PULSE"};
     if (s->sample_age != UINT32_MAX) snprintf(sample, sizeof sample, "%u", s->sample_age);
     if (s->heartbeat_age != UINT32_MAX) snprintf(hb, sizeof hb, "%u", s->heartbeat_age);
@@ -21,6 +22,7 @@ static inline int format(char *buf, size_t size, const status_t *s, const record
         "\"event\":\"%s\",\"event_session\":%u,\"event_seq\":%u,\"value\":%d,"
         "\"capture\":%" PRIu64 ",\"generation\":%" PRIu64 ",\"vision\":\"%s\",\"vision_capture\":%u,"
         "\"vision_stream\":%u,\"trigger\":\"%s\","
+        "\"response\":\"%s\",\"response_id\":%" PRIu64 ",\"deadline\":%" PRIu64 ","
         "\"requests\":%u,\"heartbeats\":%u,\"observations\":%u,\"detachments\":%u,"
         "\"senders\":[[%d,%d],[%d,%d],[%d,%d],[%d,%d],[%d,%d],[%d,%d],[%d,%d]]}\n",
         s->id, s->time_ms, s->session, s->seq, sc_state_name(s->a), sc_reason_name(s->reason_a),
@@ -33,6 +35,7 @@ static inline int format(char *buf, size_t size, const status_t *s, const record
         r ? r->event.seq : 0, r ? r->event.value : 0, r ? r->capture_ms : 0,
         s->generation, vision[s->vision], s->vision_capture, s->vision_stream,
         r ? triggers[r->trigger] : "STATUS",
+        response[s->response], s->response_id, s->deadline,
         s->requests, s->heartbeats, s->observations, s->detachments,
         s->sender[SELF].pid, s->sender[SELF].priority,
         s->sender[INPUT].pid, s->sender[INPUT].priority,
