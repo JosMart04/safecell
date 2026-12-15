@@ -40,7 +40,7 @@ class Supervised:
         # Only the latest frame is retained. A slow viewer never delays the guard.
         self.phone = (frame, row, started)
 
-    def attach(self, app, detector, monitor, observer, advisory_detector):
+    def attach(self, app, detector, monitor, observer, advisory_detector, recent_motion=None):
         @app.websocket("/api/v1/supervised/phone-view")
         async def phone_view(ws: WebSocket):
             if not local(ws) or is_phone(ws):
@@ -94,7 +94,9 @@ class Supervised:
                                         "channel": channel, "primary": self.primary})
                     await visual(ws, send, detector if guarded else advisory_detector, guarded=guarded,
                                  publish=self.publish_phone if channel == "phone" else None,
-                                 secondary=not guarded)
+                                 secondary=not guarded,
+                                 recent_motion=recent_motion if guarded else None,
+                                 record=(lambda row: monitor.observe(channel, row)) if guarded else None)
             except (WebSocketDisconnect, ValueError, OSError, EOFError, KeyError, RuntimeError,
                     asyncio.TimeoutError, cv2.error):
                 pass

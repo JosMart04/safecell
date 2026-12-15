@@ -1,5 +1,24 @@
 # Evidence of QNX use
 
+## Trajectory and incident correlation · December 14, 2026
+
+The [fusion regression](../tests/vision/run.py) ran on the host and the enforcing QNX 8.0.0 x86_64 guest. The SC4 cases compared raw output bytes. They cover changing hand order, replacement identities, calibration changes, tangential misses, reversals, gaps, uncertain observations and parity with SC3 geometry. Run `make test-h3` with the private environment prepared and the dashboard stopped.
+
+The comparison uses one translated landmark skeleton every 100 ms and no inference. Four approaches begin at a projected gap of 200 px. Eight additional paths turn back at 40 or 80 px. Values describe the lead from the first cue to the known synthetic entry, in fixture time.
+
+| Rule | 50 px/s | 100 px/s | 200 px/s | 400 px/s | Turns with a cue |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Current 55 px band | 1100 ms | 500 ms | 200 ms | 100 ms | 4/8 |
+| 75 px band | 1500 ms | 700 ms | 300 ms | 100 ms | 4/8 |
+| 95 px band | 1900 ms | 900 ms | 400 ms | 200 ms | 8/8 |
+| Experimental projection | 500 ms | 500 ms | 500 ms | 300 ms | 5/8 |
+
+The projection alerted earlier on the two faster approaches than the current band. It also alerted on one more turnaround. A proximity cue can correctly describe closeness even when there is no eventual crossing. The projection remains advisory. These fixtures cannot measure operator behavior, prediction accuracy on real video, physical response time or the effectiveness of any protective measure.
+
+The native trace check verified a timer pulse during total silence. Reprocessing the recorded QNX rows through the dashboard distinguished missing acquisition with live heartbeats, repeated captures and total silence. The supervised integration test joined the observed crossing to a QNX stream and capture, a vision IPC trigger and a later, independently reported simulator acknowledgment. No camera pixels are stored in the incident.
+
+One initial supervised run expired during manual arming with single-threaded inference. The guest refused the start. After limiting OpenCV to a bounded worker pool, the supervised and dual-input regressions passed on the same host with the original QNX deadline. This is a functional check with file-fed inputs. Sustained performance with two physical cameras remains open.
+
 ## Serial relay and bench rehearsal · December 13, 2026
 
 The H4 guest ran with its second UART relayed to a pseudo-terminal instead of the simulator's private pipe. The device behind the pseudo-terminal ran the same C board core as the firmware. The [rehearsal](../tests/controller/rehearsal.py) drove the manual operator mode in the enforcing QNX 8.0.0 x86_64 guest through R1–R7 of the [LED bench guide](esp32-bench.md): steady grants, QNX and local stops, a paused guest, a frozen adapter, a board reboot, a stopped supervisor and an unplugged device. Each fault was checked in the QNX decision and in the board's own state, and the output stayed off until a new session, reset and start. It passed in three of four runs. In the first run the session 3 link had already exited when the frozen-adapter step began. That run predates the diagnostics now captured on failure, so the cause is not yet known. In the scripted demonstration mode the standard dashboard checks passed through the same relay.

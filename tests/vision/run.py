@@ -11,6 +11,80 @@ from host.vision.observations import Observation, exercise, LENGTH
 HOST = ["build/host/sc-fusion"]
 
 
+def predictions(process):
+    def frame(i, points, **kw):
+        hands = [{"track": t, "points": [[x,y]]*21} for t,x,y in points]
+        return replace(Observation(1,i+1,100*i,i+1,100*i,hands,mode=2,mouse=0,
+                                   photo=-1,tracked=True), **kw)
+
+    def run(frames):
+        return process(b"".join(f.encode() for f in frames))
+
+    toward = [frame(i, [(1,290+i*20,240)]) for i in range(8)]
+    seen = run(toward)
+    assert seen[2]["prediction"]["eta_ms"] == 500
+    assert seen[2]["prediction"]["ray"] == [330,240,430,240]
+    assert seen[-1]["vision"] == "ZONE ENTRY" and seen[-1]["prediction"]["eta_ms"] is None
+    assert all(r["state"] == "ADVISORY" for r in seen)
+    # Compare the same points under both protocols. Prediction never changes observed geometry.
+    legacy = run([replace(f,tracked=False) for f in toward])
+    assert all(all(r[k] == v for k,v in old.items()) for r,old in zip(seen,legacy))
+    tangential = [frame(i, [(1,330+i*20,190)]) for i in range(5)]
+    assert all(r["prediction"]["eta_ms"] is None for r in run(tangential))
+    swapped = [frame(i, [(1,290+i*20,240),(2,570+i*10,225)][::(-1 if i%2 else 1)]) for i in range(3)]
+    both = run(swapped)[-1]["prediction"]
+    assert both["track"] == 1 and both["eta_ms"] == 500
+    for changed in (frame(2,[(3,330,240)]),replace(toward[2],quality=1),
+                    replace(toward[2],zone=(431,204,105,156)),replace(toward[2],session=2),
+                    replace(toward[2],captured=450,now=450),replace(toward[2],now=550),
+                    replace(toward[1],seq=3,now=200)):
+        assert run(toward[:2]+[changed])[-1]["prediction"]["eta_ms"] is None
+    for xs,trend in [([377]*3,"STEADY"),([377,367,357],"WITHDRAWING"),
+                     ([357,367,377,367],"UNCERTAIN"),([220,230,240],"APPROACHING")]:
+        row = run([frame(i,[(1,x,240)]) for i,x in enumerate(xs)])[-1]
+        assert row["prediction"]["trend"] == trend and row["prediction"]["eta_ms"] is None
+    assert all("error" in r for r in run([frame(0,[(0,11,33)]),frame(1,[(2,10,30),(2,42,69)])]))
+    print("PASS  SC4 trajectory, two identities, tangential miss, reversal, gaps, uncertainty and SC3 parity")
+
+
+def compare_warnings(process):
+    """Synthetic capture times only. Test the shipped C predictor on complete hand skeletons."""
+    variants = (55, 75, 95, "projection")
+    base = exercise(24).hands[0]["points"]
+    right = max(x for x,y in base)
+    cases, inputs = [], []
+    for speed in (50,100,200,400):
+        for turn in (0,40,80):
+            distances = list(range(200,turn-1,-speed//10))
+            if turn:
+                distances.extend(distances[-2::-1])
+            cases.append((speed,turn,distances))
+            for i,gap in enumerate(distances):
+                hand = dict(track=1,points=[[x+430-gap-right,y] for x,y in base])
+                inputs.append(Observation(len(cases),i+1,i*100,i+1,i*100,[hand],
+                                          mode=2,mouse=0,photo=-1,tracked=True))
+    rows = process(b"".join(o.encode() for o in inputs))
+    assert len(rows) == len(inputs)
+    warnings = [0]*4
+    margins = {}
+    for speed,turn,distances in cases:
+        trial, rows = rows[:len(distances)],rows[len(distances):]
+        assert [r["distance"] for r in trial] == distances
+        first = [next((i for i,r in enumerate(trial) if r["distance"] > 0 and
+                       (r["prediction"]["eta_ms"] is not None if rule == "projection"
+                        else r["distance"] <= rule)),None) for rule in variants]
+        if turn:
+            for j,idx in enumerate(first):
+                warnings[j] += idx is not None
+        else:
+            margins[speed] = [(len(trial)-1-i)*100 if i is not None else None for i in first]
+    assert margins == {50:[1100,1500,1900,500],100:[500,700,900,500],
+                       200:[200,300,400,500],400:[100,100,200,300]}, margins
+    assert warnings == [4,4,8,5], warnings
+    print("PASS  Synthetic lead (ms) at 55/75/95 px and projection, by speed (px/s)", margins)
+    print("PASS  Warnings in eight non-crossing turns, same rule order", warnings)
+
+
 def cases():
     frames = [exercise(i) for i in range(LENGTH)]
     sample = exercise(20, 2)
@@ -128,6 +202,8 @@ def verify(guest=None):
     print(f"PASS  OpenCV Zoo clip, {sum(bool(o.hands) for o in clip)}/70 frames with landmarks")
     if guest:
         print("PASS  Host and QNX outputs are byte-identical for all eleven streams")
+    predictions(process)
+    compare_warnings(process)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 """Local instructor console. Only the supervised simulator enables manual actions."""
 import asyncio
-from collections import deque
+from collections import OrderedDict, deque
 import csv
 from io import StringIO
 import json
@@ -22,6 +22,25 @@ SCENARIOS = [
     {"name": "Total silence", "detail": "Both sources stop. The monotonic timer continues to run."},
 ]
 TIMEOUT = 1.0
+EMPTY_ACK = dict(board_ack=None, board_boot=None, board_epoch=None,
+                 board_state=None, board_output=None, board_later=None)
+
+
+def incident_name(event, recent):
+    reason = event["reason"]
+    if reason != "STALE":
+        return {"ZONE_ENTRY": "Zone entry", "VISION_LOST": "Tracking lost",
+                "SOURCE_LOST": "Source disconnected"}.get(reason, reason.replace("_", " ").title())
+    # A rejection counter alone can also mean a corrupt or delayed sample.
+    for r in reversed(recent):
+        if event["ms"] - r["ms"] > event["limit"]:
+            break
+        if (r["event"] == "SAMPLE" and r.get("event_seq", 0) and
+                r["event_seq"] == r.get("seq") and r.get("renew") == 0 and r["b"] == "RUNNING"):
+            return "Frozen capture"
+    if event["sample"] is None or event["sample"] < event["limit"] or event["heartbeat"] is None:
+        return "Undetermined"
+    return "Missing acquisition" if event["heartbeat"] < event["limit"] else "Total silence"
 
 
 class Monitor:
@@ -34,11 +53,47 @@ class Monitor:
         self.incidents = deque(maxlen=8)
         self.updated = None
         self.gaps = 0
+        self.frames = OrderedDict()
+        self.pending = deque(maxlen=64)
+        self.feedback = getattr(board, "feedback", None)
+
+    def frame_slot(self, stream, capture):
+        slot = self.frames.setdefault((stream, capture), {})
+        if len(self.frames) > 1024:
+            self.frames.popitem(last=False)
+        return slot
+
+    def observe(self, channel, row):
+        # Camera and recorder SSH replies can arrive in either order. A new
+        # QNX stream ID prevents capture-number reuse across reconnects.
+        with self.lock:
+            slot = self.frame_slot(row["vision_stream"], row["capture"])
+            slot.update(channel=channel, workpiece=row.get("workpiece"), **{k: row[k] for k in (
+                "capture", "captured_ms", "vision", "distance", "quality", "zone",
+                "hands", "prediction", "skipped")})
+
+    def annotate(self, event, prev):
+        row = dict(event, _frame=None, _feedback=None)
+        if event.get("vision_stream") and event.get("vision_capture"):
+            row["_frame"] = self.frame_slot(event["vision_stream"], event["vision_capture"])
+        if self.feedback:
+            if (prev and event["event"] == "SAMPLE" and event["accepted"] > prev["accepted"]
+                    and event["event_seq"] == event["seq"]):
+                self.pending.append(row)
+            for waiting in list(self.pending):
+                ack = self.feedback(waiting["session"], waiting["seq"])
+                if ack or event["ms"] - waiting["ms"] > 1000:
+                    waiting["_feedback"] = ack
+                    self.pending.remove(waiting)
+        return row
 
     def ingest(self, event):
         with self.lock:
             if "error" in event or "gap" in event:
-                self.gaps += event.get("gap", 0)
+                self.gaps += event.get("gap", 1)
+                for item in self.incidents:
+                    if not item["recovered"]:
+                        item["gaps"] += event.get("gap", 1)
                 self.updated = None
                 self.events.clear()
                 return
@@ -47,30 +102,37 @@ class Monitor:
                 self.gaps += max(1, event["id"] - prev["id"] - 1)
                 self.events.clear()
                 prev = None
+            event = self.annotate(event, prev)
             self.events.append(event)
             self.updated = monotonic()
             ms = event["ms"]
             if prev and prev["b"] != "LOCKED" and event["b"] == "LOCKED":
-                # A can expire a pulse later during silence. Identify the
-                # repeated input from actual rejected samples before B locks.
-                repeated = any(r["rejected"] < event["rejected"] and ms-r["ms"] < 300
-                               for r in reversed(self.events))
                 self.incidents.appendleft({
                     "id": event["id"], "ms": ms, "first": event["first"],
                     "session": event["session"], "limit": event["limit"], "gaps": self.gaps,
                     "cause": event["event"], "recovered": False,
-                    "name": ("Frozen capture" if repeated else "Total silence")
-                    if event["reason"] == "STALE" else
-                    {"ZONE_ENTRY": "Zone entry", "VISION_LOST": "Tracking lost"}.get(
-                        event["reason"], event["reason"]),
+                    "name": incident_name(event, self.events),
+                    "trigger": event.get("trigger", event["event"]),
+                    "omitted": 0,
+                    "_lock": event,
                     "rows": [r for r in self.events if ms - r["ms"] <= 10000],
                 })
             for incident in self.incidents:
+                # Both producers may have stopped together but expire a tick apart.
+                lock = incident["_lock"]
+                if (incident["name"] == "Missing acquisition" and 0 < ms-lock["ms"] <= lock["limit"]
+                        and event["session"] == lock["session"] and event["heartbeat"] is not None
+                        and event["heartbeat"] >= lock["limit"] and event["sample"] is not None
+                        and event["sample"] >= lock["limit"] and event["b"] == "LOCKED"
+                        and event["heartbeat"] >= lock["heartbeat"] + ms-lock["ms"]):
+                    incident["name"] = "Total silence"
                 # A manual restart may take longer than the five-second post-roll.
                 manual = (self.profile == "SUPERVISED" and not incident["recovered"]
                           and event["event"] in ("RESET", "START"))
                 if (manual or ms - incident["ms"] <= 5000) and event["id"] > incident["id"]:
                     if len(incident["rows"]) < 6144:
+                        if manual:
+                            incident["omitted"] += max(0, event["id"]-incident["rows"][-1]["id"]-1)
                         incident["rows"].append(event)
                     else:
                         incident["gaps"] += 1
@@ -78,8 +140,12 @@ class Monitor:
                         incident["recovered"] = True
 
     def summary(self, item):
-        return {"run_id": self.run, "version": "0.4.0", "origin": "SIMULATED",
-                "profile": self.profile, **{k: v for k, v in item.items() if k != "rows"}}
+        frame = item["_lock"]["_frame"] or {}
+        return {"run_id": self.run, "version": "0.4.0",
+                "origin": "MIXED" if self.profile == "SUPERVISED" or (self.board and not self.feedback) else "SIMULATED",
+                "camera": frame.get("channel"), "decision_source": "QNX",
+                "controller_origin": "SIMULATOR" if self.feedback else "SERIAL" if self.board else "NONE",
+                "profile": self.profile, **{k: v for k, v in item.items() if k not in ("rows", "_lock")}}
 
     def snapshot(self):
         with self.lock:
@@ -96,13 +162,15 @@ class Monitor:
                         chart.append([row["ms"], row["sample"], row["heartbeat"]])
                     if len(recent) < 6 and row["event"] in ("START", "RESET", "SESSION", "RELEASE", "ESTOP"):
                         recent.append([row["ms"], row["event"], row["b"]])
-            return {"run_id": self.run, "mode": "SIMULATION", "origin": "SIMULATED",
+            return {"run_id": self.run, "mode": "SIMULATION",
+                    "origin": "MIXED" if self.profile == "SUPERVISED" or (self.board and not self.feedback) else "SIMULATED",
                     "profile": self.profile,
                     "has_controller": self.board is not None,
                     "controller": self.board.snapshot() if self.board and online else None,
                     "connected": online, "age_ms": int(age * 1000) if age is not None else None,
                     "last_ms": self.events[-1]["ms"] if self.events else None,
-                    "current": latest, "permit": latest["permit"] if online else "UNKNOWN",
+                    "current": {k:v for k,v in latest.items() if not k.startswith("_")} if latest else None,
+                    "permit": latest["permit"] if online else "UNKNOWN",
                     "chart": chart[::-1], "gaps": self.gaps, "actions": recent,
                     "incidents": [self.summary(i) for i in self.incidents]}
 
@@ -110,7 +178,22 @@ class Monitor:
         with self.lock:
             for item in self.incidents:
                 if item["id"] == number:
-                    return {**self.summary(item), "rows": list(item["rows"])}
+                    frames, rows = {}, []
+                    for original in item["rows"]:
+                        row = original.copy()
+                        frame = row.pop("_frame")
+                        row.update(row.pop("_feedback") or EMPTY_ACK)
+                        key = f"{row['vision_stream']}:{row['vision_capture']}" if frame else None
+                        if frame:
+                            frames[key] = frame.copy()
+                        motion = (frame or {}).get("workpiece") or {}
+                        row.update(frame_key=key, camera=frame["channel"] if frame else None,
+                                   mouse_x=motion.get("x"), mouse_direction=motion.get("direction"),
+                                   mouse_receive_gap_ms=motion.get("receive_gap_ms"),
+                                   trend=frame["prediction"]["trend"] if frame else None,
+                                   eta_ms=frame["prediction"]["eta_ms"] if frame else None)
+                        rows.append(row)
+                    return {**self.summary(item), "observations": frames, "rows": rows}
         raise HTTPException(404, "Capture unavailable or expired")
 
 
@@ -125,7 +208,8 @@ def application(monitor, static=True, observer=None, guard=None):
     @app.get(API + "/sources")
     def sources():
         row = monitor.snapshot()["current"]
-        return [{"source": kind, "origin": "SIMULATED", "age_ms": row[kind] if row else None,
+        return [{"source": kind, "origin": ("SERIAL" if kind == "sample" and monitor.board and not monitor.feedback
+                                            else "SIMULATED"), "age_ms": row[kind] if row else None,
                  "state": "UNKNOWN" if not row or row[kind] is None else
                           "STALE" if row[kind] >= row["limit"] else "FRESH"}
                 for kind in ("sample", "heartbeat")]
@@ -192,6 +276,10 @@ def application(monitor, static=True, observer=None, guard=None):
 def consume(stream, monitor):
     try:
         for line in stream:
+            # SSH termination may split the final JSONL record. The disconnect
+            # below invalidates telemetry without publishing a partial decision.
+            if not line.endswith(b"\n" if isinstance(line, bytes) else "\n"):
+                break
             monitor.ingest(json.loads(line))
     finally:
         monitor.ingest({"error": "DISCONNECTED"})

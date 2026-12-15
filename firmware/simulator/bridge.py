@@ -1,14 +1,16 @@
 """Test-only serial bridge. The simulator uses a separate monotonic clock."""
 from contextlib import contextmanager
+from collections import OrderedDict
 import os
 import select
 import socket
 import subprocess as sp
-from threading import Thread
+from threading import Lock, Thread
 from time import monotonic, sleep
 
 DISABLED, ARMED, ACTIVE, EXPIRED, STOPPED = range(5)
 KEYS = "boot epoch session seq ack state stop photo expiries rejected".split()
+STATES = ["DISABLED", "ARMED", "ACTIVE", "EXPIRED", "STOPPED", "EXHAUSTED"]
 
 
 class Bridge:
@@ -23,13 +25,34 @@ class Bridge:
         self.error = None
         self.end = False
         self.updated = 0
+        self.history = OrderedDict()
+        self.history_lock = Lock()
+
+    def record(self, row):
+        """Preserve the actual simulator reply for an accepted grant or revoke."""
+        if not row["ack"] or not row["session"]:
+            return
+        key = row["session"], row["ack"]
+        with self.history_lock:
+            previous = self.history.get(key)
+            if previous is None and row["state"] in (ACTIVE, ARMED):
+                self.history[key] = dict(board_ack=row["ack"], board_boot=row["boot"],
+                                         board_epoch=row["epoch"], board_state=STATES[row["state"]],
+                                         board_output=int(row["state"] == ACTIVE), board_later=None)
+                if len(self.history) > 2048:
+                    self.history.popitem(last=False)
+            elif previous and previous["board_boot"] == row["boot"] and row["state"] in (EXPIRED, STOPPED):
+                previous["board_later"] = STATES[row["state"]]
+
+    def feedback(self, session, seq):
+        with self.history_lock:
+            return self.history.get((session, seq))
 
     def snapshot(self):
         row = self.row
         if not row or self.error or monotonic()-self.updated >= .35:
             return None
-        states = ["DISABLED", "ARMED", "ACTIVE", "EXPIRED", "STOPPED", "EXHAUSTED"]
-        return {**row, "state": states[row["state"]], "logical_output": int(row["state"] == ACTIVE),
+        return {**row, "state": STATES[row["state"]], "logical_output": int(row["state"] == ACTIVE),
                 "origin": "SIMULATION", "rotation": "UNKNOWN", "relay": "UNKNOWN"}
 
     def command(self, text):
@@ -68,6 +91,7 @@ class Bridge:
                             r = dict(zip(KEYS, map(int, line[1:].split()), strict=True))
                             if self.monitor and r["state"] != ACTIVE:
                                 self.missed = True
+                            self.record(r)
                             self.row = r
                             self.updated = monotonic()
                         elif self.fault != "cut":

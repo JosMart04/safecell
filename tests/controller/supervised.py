@@ -149,12 +149,20 @@ def verify():
         event = next(r for r in detail["rows"] if r["id"] == incident["id"])
         assert event["event"] == "ZONE_ENTRY" and event["event_seq"] == event["vision_capture"] > 0
         assert detail["profile"] == "SUPERVISED" and detail["first"] == "ZONE_ENTRY"
+        assert detail["camera"] == "laptop" and detail["trigger"] == "VISION_IPC"
+        fact = detail["observations"][event["frame_key"]]
+        assert fact["capture"] == event["vision_capture"] and fact["vision"] == "ZONE ENTRY"
+        assert fact["hands"] and "image" not in fact
         print("PASS  Amber warning stays ON, red entry -> B LOCKED / permit 0 / ESP32 output OFF")
         camera.view = "tracked"
         sleep(.65)
         assert stopped("ZONE_ENTRY")["vision"] == "TRACKED"
         camera.arm()
-        assert get("/incidents/" + str(incident["id"]))["recovered"]
+        detail = get("/incidents/" + str(incident["id"]))
+        assert detail["recovered"]
+        assert any(r["board_ack"] == r["seq"] and r["board_output"] == 0 and r["board_state"] == "ARMED"
+                   for r in detail["rows"] if r["id"] > incident["id"] and r["event"] == "SAMPLE")
+        print("PASS  Historical landmarks, QNX stream and decision trigger, correlated simulator ACK")
         print("PASS  First cause and frame retained, no automatic restart, explicit recovery")
         for mode in ("pause", "blank"):
             camera.view = mode

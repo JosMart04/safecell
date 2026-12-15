@@ -84,12 +84,12 @@ static void refresh(uint64_t now)
     state.renew = 0;
 }
 
-static void feed(sc_event_t ev, uint64_t now, uint64_t capture, bool check)
+static void feed(sc_event_t ev, uint64_t now, uint64_t capture, enum trigger trigger)
 {
     /* Ticks from the native timer and checks triggered by incoming IPC
      * have the same core semantics but distinct evidence. */
-    const char *cause = check ? "ipc-check" :
-        ev.type == SC_EV_TICK ? "timer-pulse" : sc_event_name(ev.type);
+    const char *cause = trigger == IPC_CHECK ? "ipc-check" :
+        trigger == TIMER_PULSE ? "timer-pulse" : sc_event_name(ev.type);
     bool accepted = pair_step(&pair, ev, now, capture);
     if (state.b != pair.b.state || state.reason != pair.b.reason) {
         ++state.generation;
@@ -100,18 +100,18 @@ static void feed(sc_event_t ev, uint64_t now, uint64_t capture, bool check)
     if (ev.type == SC_EV_SAMPLE && !accepted) ++state.rejected;
     state.renew = accepted && state.b == SC_RUNNING;
     ++state.id;
-    ring[(state.id - 1) % SC_HISTORY] = (record_t){state, ev, capture, check};
+    ring[(state.id - 1) % SC_HISTORY] = (record_t){state, ev, capture, trigger};
 }
 
 /* Only a fresh tracked hand outside the warning band admits a manual reset or start.
  * A brief missed detection cannot extend the last observation's deadline. */
-static void expire_vision(uint64_t now)
+static void expire_vision(uint64_t now, enum trigger trigger)
 {
     if (vision_until && now >= vision_until) {
         vision_until = 0;
         state.vision = V_STALE;
         if (pair.b.state != SC_LOCKED)
-            feed((sc_event_t){SC_EV_VISION_LOST, state.session, state.vision_capture, V_STALE}, now, 0, false);
+            feed((sc_event_t){SC_EV_VISION_LOST, state.session, state.vision_capture, V_STALE}, now, 0, trigger);
     }
 }
 
@@ -120,6 +120,8 @@ static int vision_input(request_t m, struct _msg_info *info, uint64_t now)
     if (m.session != state.session || !m.seq || m.value < V_TRACKED || m.value > V_STALE ||
         !m.cursor || m.cursor > m.time_ms) return EINVAL;
     if (camera == -1) {
+        if (state.vision_stream == UINT32_MAX) return EOVERFLOW;
+        ++state.vision_stream;
         camera = info->scoid;
         camera_pid = info->pid;
         ++state.generation;
@@ -131,12 +133,12 @@ static int vision_input(request_t m, struct _msg_info *info, uint64_t now)
     if (m.value == V_ENTRY) {
         vision_until = 0;
         if (pair.b.state != SC_LOCKED)
-            feed((sc_event_t){SC_EV_ZONE_ENTRY, m.session, m.seq, m.value}, now, m.cursor, false);
+            feed((sc_event_t){SC_EV_ZONE_ENTRY, m.session, m.seq, m.value}, now, m.cursor, VISION_IPC);
     } else if (now - m.cursor >= SC_VISION_MS || m.value == V_STALE) {
         state.vision = V_STALE;
         vision_until = 0;
         if (pair.b.state != SC_LOCKED)
-            feed((sc_event_t){SC_EV_VISION_LOST, m.session, m.seq, m.value}, now, m.cursor, false);
+            feed((sc_event_t){SC_EV_VISION_LOST, m.session, m.seq, m.value}, now, m.cursor, VISION_IPC);
     } else if (m.value == V_TRACKED || m.value == V_NEAR) {
         /* The previous QNX reply precedes acquisition of this frame. */
         vision_until = m.cursor + SC_VISION_MS;
@@ -175,10 +177,10 @@ static int handle(request_t m, struct _msg_info *info, uint64_t now)
     case SAMPLE:
         if (info->scoid != source || info->pid != producer) return EPERM;
         if (!m.seq) return EINVAL;
-        feed((sc_event_t){SC_EV_SAMPLE, m.session, m.seq, m.value}, now, m.time_ms, false);
+        feed((sc_event_t){SC_EV_SAMPLE, m.session, m.seq, m.value}, now, m.time_ms, INPUT_EVENT);
         break;
     case HEARTBEAT:
-        feed((sc_event_t){.type = SC_EV_HEARTBEAT}, now, 0, false);
+        feed((sc_event_t){.type = SC_EV_HEARTBEAT}, now, 0, INPUT_EVENT);
         break;
     case COMMAND:
         if (!operator_action(m.value)) return EINVAL;
@@ -191,7 +193,7 @@ static int handle(request_t m, struct _msg_info *info, uint64_t now)
             if (source != -1 || !state.source_lost || m.seq <= state.session) return EINVAL;
         } else if (m.seq) return EINVAL;
         ++state.generation;
-        feed((sc_event_t){.type = m.value, .session = m.seq}, now, 0, false);
+        feed((sc_event_t){.type = m.value, .session = m.seq}, now, 0, INPUT_EVENT);
         break;
     case HISTORY:
         if (m.cursor > state.id) return ERANGE;
@@ -225,10 +227,10 @@ static void serve(int chid)
             return;
         }
         if (!rcvid) {
-            expire_vision(now);
+            expire_vision(now, rx.pulse.code == SC_TICK ? TIMER_PULSE : OTHER_PULSE);
             if (rx.pulse.code == SC_TICK) {
                 ++state.ticks;
-                feed((sc_event_t){.type = SC_EV_TICK}, now, 0, false);
+                feed((sc_event_t){.type = SC_EV_TICK}, now, 0, TIMER_PULSE);
             } else if (rx.pulse.code == _PULSE_CODE_DISCONNECT) {
                 if (camera == rx.pulse.scoid) {
                     camera = -1;
@@ -236,13 +238,13 @@ static void serve(int chid)
                     state.vision = V_WAIT;
                     vision_until = 0;
                     if (pair.b.state != SC_LOCKED)
-                        feed((sc_event_t){SC_EV_VISION_LOST, state.session, state.vision_capture, V_WAIT}, now, 0, false);
+                        feed((sc_event_t){SC_EV_VISION_LOST, state.session, state.vision_capture, V_WAIT}, now, 0, DISCONNECT_PULSE);
                     state.vision_capture = 0;
                 }
                 if (source == rx.pulse.scoid) {
                     source = -1;
                     ++state.lost;
-                    feed((sc_event_t){.type = SC_EV_SOURCE_LOST}, now, 0, false);
+                    feed((sc_event_t){.type = SC_EV_SOURCE_LOST}, now, 0, DISCONNECT_PULSE);
                 }
                 ConnectDetach(rx.pulse.scoid);
             }
@@ -260,10 +262,10 @@ static void serve(int chid)
             continue;
         }
         /* A query must never return an expired permit, even if a pulse is pending. */
-        expire_vision(now);
+        expire_vision(now, IPC_CHECK);
         if ((pair.b.state != SC_LOCKED && sc_ref_age(&pair.b, now) >= state.limit) ||
             (pair.a.state != SC_LOCKED && sc_ref_age(&pair.a, now) >= state.limit)) {
-            feed((sc_event_t){.type = SC_EV_TICK}, now, 0, true);
+            feed((sc_event_t){.type = SC_EV_TICK}, now, 0, IPC_CHECK);
         }
         refresh(now);
         int error = handle(rx.m, &info, now);

@@ -187,11 +187,60 @@ function Feed({title,icon,row,phase="off",idle,actions,note}:{title:string,icon:
   </section>
 }
 
+function MousePanel({mouse,live}:{mouse:ReturnType<typeof useMouse>,live:Live}){
+  const pad=useRef<HTMLDivElement>(null)
+  const input=live.mouse?.input
+  return (
+    <section className={"panel mouse-panel"+(mouse.phase==="live"?" capturing":"")}>
+      <div className="heading"><h2><MousePointer2/>Workpiece mouse</h2><Status phase={mouse.phase} live={!!input?.connected}/></div>
+      <div className="mouse-layout">
+        <div ref={pad} className="capture-pad" tabIndex={-1}>
+          {mouse.phase==="live"?<><b>Capturing</b><span>Move the mouse. Press <kbd>Esc</kbd> to release.</span></>
+            :mouse.phase==="pairing"?<><b>Connecting to QNX…</b><span>Press <kbd>Esc</kbd> to cancel.</span></>
+            :<><b>Relative motion</b><span>Advisory only · Forward is +X. No absolute position.</span></>}
+        </div>
+        <div className="mouse-side">
+          <button className={mouse.phase==="off"||mouse.phase==="error"?"primary":"secondary"} onClick={()=>{
+            if(mouse.phase==="off"||mouse.phase==="error")mouse.start(pad.current!);else mouse.stop()
+          }}><MousePointer2/>{mouse.phase==="off"||mouse.phase==="error"?"Capture mouse":"Release mouse"}</button>
+          {mouse.note && <p className={mouse.phase==="error"?"red":"hint"} role="status">{mouse.note}</p>}
+          <details className="advanced"><summary>Read one specific USB mouse</summary>
+            <p className="hint">The browser cannot tell mice apart. On Windows, from the repository folder, the Raw Input agent locks to the first mouse that moves.</p>
+            <Copyable text="python tools/windows/bench.py mouse --seconds 300"/></details>
+        </div>
+      </div>
+      <div className="board-stats">{[
+        ["QNX direction",live.mouse?.motion],["X counts",input?.x],["Y counts",input?.y],["Motion reports",input?.reports],
+        ["Photoelectric origin","Not connected"]].map(([title,value])=><div key={title}><small>{title}</small><b>{value??"—"}</b></div>)}</div>
+    </section>
+  )
+}
+
+export function SupervisedMouse(){
+  const mouse=useMouse()
+  const [live,update]=useState<Live>({})
+  useEffect(()=>{
+    let closed=false, ws:WebSocket, retry:number, expiry:number
+    function connectView(){
+      ws=new WebSocket("ws://"+location.host+"/api/v1/bench/view")
+      ws.onmessage=e=>{
+        if(closed)return
+        update(JSON.parse(e.data))
+        clearTimeout(expiry)
+        expiry=window.setTimeout(()=>update({}),550)
+      }
+      ws.onclose=()=>{if(!closed){update({});retry=window.setTimeout(connectView,1800)}}
+    }
+    connectView()
+    return ()=>{closed=true;clearTimeout(retry);clearTimeout(expiry);ws.close()}
+  },[])
+  return <MousePanel mouse={mouse} live={live}/>
+}
+
 export function Bench(){
   const [live,update]=useState<Live>({})
   const [summary,save]=useState<Record<string,Counters>>({})
   const camera=useCamera(), mouse=useMouse()
-  const pad=useRef<HTMLDivElement>(null)
   const [device,choose]=useState("")
   useEffect(()=>{
     let cancelled=false
@@ -228,7 +277,6 @@ export function Bench(){
       tone(audio.current,entry);last.current={at,entry}
     }
   },[live,enabled])
-  const input=live.mouse?.input
   const port=location.port||"80"
   const stopAll=()=>{
     camera.stop();mouse.stop()
@@ -248,28 +296,7 @@ export function Bench(){
       </div>
     </section>
 
-    <section className={"panel mouse-panel"+(mouse.phase==="live"?" capturing":"")}>
-      <div className="heading"><h2><MousePointer2/>Workpiece mouse</h2><Status phase={mouse.phase} live={!!input?.connected}/></div>
-      <div className="mouse-layout">
-        <div ref={pad} className="capture-pad" tabIndex={-1}>
-          {mouse.phase==="live"?<><b>Capturing</b><span>Move the mouse. Press <kbd>Esc</kbd> to release.</span></>
-            :mouse.phase==="pairing"?<><b>Connecting to QNX…</b><span>Press <kbd>Esc</kbd> to cancel.</span></>
-            :<><b>Relative motion</b><span>Fix the mouse to the guide so the wood slides under it. Forward is +X.</span></>}
-        </div>
-        <div className="mouse-side">
-          <button className={mouse.phase==="off"||mouse.phase==="error"?"primary":"secondary"} onClick={()=>{
-            if(mouse.phase==="off"||mouse.phase==="error")mouse.start(pad.current!);else mouse.stop()
-          }}><MousePointer2/>{mouse.phase==="off"||mouse.phase==="error"?"Capture mouse":"Release mouse"}</button>
-          {mouse.note && <p className={mouse.phase==="error"?"red":"hint"} role="status">{mouse.note}</p>}
-          <details className="advanced"><summary>Read one specific USB mouse</summary>
-            <p className="hint">The browser cannot tell mice apart. On Windows, from the repository folder, the Raw Input agent locks to the first mouse that moves.</p>
-            <Copyable text="python tools/windows/bench.py mouse --seconds 300"/></details>
-        </div>
-      </div>
-      <div className="board-stats">{[
-        ["QNX direction",live.mouse?.motion],["X counts",input?.x],["Y counts",input?.y],["Motion reports",input?.reports],
-        ["Photoelectric origin","Not connected"]].map(([title,value])=><div key={title}><small>{title}</small><b>{value??"—"}</b></div>)}</div>
-    </section>
+    <MousePanel mouse={mouse} live={live}/>
 
     <div className="bench-grid">
       <Feed title="Laptop camera" icon={<Camera/>} row={live.acer} phase={camera.phase} note={camera.note}

@@ -33,14 +33,15 @@ typedef struct {
     uint32_t accepted, rejected, denied, malformed, ticks, lost;
     uint8_t a, b, reason_a, reason, first, stop, renew, source_lost;
     uint64_t generation;
-    uint32_t vision, vision_capture;
+    uint32_t vision, vision_capture, vision_stream;
 } status_t;
 
+enum trigger { INPUT_EVENT, IPC_CHECK, TIMER_PULSE, DISCONNECT_PULSE, VISION_IPC, OTHER_PULSE };
 typedef struct {
     status_t status;
     sc_event_t event;
     uint64_t capture_ms;
-    bool ipc_check;
+    enum trigger trigger;
 } record_t;
 
 typedef struct {

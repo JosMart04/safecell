@@ -3,6 +3,7 @@ import asyncio
 from base64 import b64encode
 from contextlib import asynccontextmanager
 import json
+import os
 import struct
 from time import monotonic
 
@@ -35,7 +36,7 @@ async def guest(command, guarded=False):
                 raise ValueError("Unmatched QNX reply")
             return {**result, "hands": obs.hands, "zone": obs.zone, "photo": obs.photo,
                     "quality": ("UNAVAILABLE", "UNCERTAIN", "VISIBLE")[obs.quality],
-                    "captured_ms": obs.captured, "schema_version": 1,
+                    "captured_ms": obs.captured, "schema_version": 2 if obs.tracked else 1,
                     "processor": "QNX", "origin": ("REPLAY", "CLIP", "CAMERA", "BENCH")[obs.mode]}
         yield send
     finally:
@@ -80,7 +81,8 @@ def infer(detector, tracker, frame, clip, timestamp):
     return hands, quality, image
 
 
-async def visual(socket, send, detector, guarded=False, publish=None, secondary=False):
+async def visual(socket, send, detector, guarded=False, publish=None, secondary=False,
+                 record=None, recent_motion=None):
     zone = zone_from(socket.query_params)
     mode = socket.query_params.get("source")
     if mode not in ("clip", "camera") or (guarded and mode != "camera"):
@@ -100,7 +102,7 @@ async def visual(socket, send, detector, guarded=False, publish=None, secondary=
                 frame = next(frames, None)
                 if frame is None:
                     frames = demo_frames()
-                    tracker = Tracker()
+                    tracker.previous.clear()
                     frame = next(frames)
                 capture = seq
                 timestamp = int((monotonic()-since)*1000)
@@ -117,17 +119,21 @@ async def visual(socket, send, detector, guarded=False, publish=None, secondary=
                 if divisor == 2:
                     frame = cv2.resize(frame, (WIDTH, HEIGHT))
             start = monotonic()
+            motion = recent_motion() if recent_motion else None
             hands, quality, image = await asyncio.to_thread(infer, detector, tracker, frame, clip, timestamp)
             elapsed = round((monotonic()-start)*1000)
             last_observed = max(last_observed, timestamp+elapsed)
             last_capture = timestamp
             obs = Observation(1, seq, last_observed, capture, timestamp, hands,
                               mode=1 if clip else 2, quality=quality, calibrated=calibrated,
-                              zone=zone, photo=-1, mouse=0)
+                              zone=zone, photo=-1, mouse=0, tracked=True)
             result = await send(obs)
             if guarded and result["state"] != "SUPERVISED":
                 raise ValueError("QNX supervision unavailable")
             result.update(image=image, skipped=capture-previous-1 if previous else 0)
+            if record:
+                result["workpiece"] = motion
+                record(result)
             if publish:
                 publish(frame, result, start)
             if secondary:
@@ -144,12 +150,16 @@ async def visual(socket, send, detector, guarded=False, publish=None, secondary=
 
 def attach(app, command, guard=None, monitor=None):
     detector = Detector()
+    from host.api.bench import attach_bench
+    recent_motion = attach_bench(app, command, detector, guest, mouse_only=guard is not None)
     if guard:
         # Keep advisory and replay traffic off the guard's model lock. Construct
         # both CPU models before starting any inference workers.
-        guard.attach(app, Detector(), monitor, command, detector)
-    from host.api.bench import attach_bench
-    attach_bench(app, command, detector, guest)
+        guard.attach(app, Detector(), monitor, command, detector, recent_motion)
+    # OpenCV's thread count is process-wide. Set it once, before any worker
+    # starts, leaving CPU capacity for QEMU and the independent controller.
+    available = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+    cv2.setNumThreads(max(1, min(4, available // 2, int(os.getenv("SC_VISION_THREADS", "4")))))
     slots = asyncio.Semaphore(8)
 
     @app.websocket("/api/v1/workcell/{channel}")

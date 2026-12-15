@@ -56,9 +56,10 @@ def mouse_row(row):
     return row
 
 
-def attach_bench(app, command, detector, guest, key_file=KEY):
-    if os.environ.get("SC_BENCH") != "1":
+def attach_bench(app, command, detector, guest, key_file=KEY, *, mouse_only=False):
+    if not mouse_only and os.environ.get("SC_BENCH") != "1":
         return
+    channels = ("mouse",) if mouse_only else CHANNELS
     key = secrets.token_hex(32)
     key_file.parent.mkdir(exist_ok=True, parents=True)
     key_file.unlink(missing_ok=True)
@@ -76,6 +77,16 @@ def attach_bench(app, command, detector, guest, key_file=KEY):
     def snapshot():
         return {k: {"active": bool(current(k)), **v} for k, v in stats.items()}
 
+    def recent_motion():
+        row = current("mouse")
+        if not row or not row["input"]["connected"]:
+            return None
+        gap = round(1000 * (monotonic() - updated["mouse"]))
+        if gap >= 200:
+            return None
+        return {"x": row["input"]["x"], "y": row["input"]["y"],
+                "seq": row["seq"], "direction": row["motion"], "receive_gap_ms": gap}
+
     @app.get("/api/v1/bench/status")
     async def summary():
         return snapshot()
@@ -83,7 +94,7 @@ def attach_bench(app, command, detector, guest, key_file=KEY):
     @app.get("/api/v1/bench/pair/{name}")
     async def pair(name: str, request: Request):
         # Lets the dashboard and the USB phone page start a channel without the Windows agents.
-        if name not in CHANNELS or not same_page(request):
+        if name not in channels or not same_page(request):
             raise HTTPException(403, "Open this from the local SafeCell page")
         return {"channel": name,
                 "token": hmac.new(key.encode(), name.encode(), hashlib.sha256).hexdigest()}
@@ -95,7 +106,7 @@ def attach_bench(app, command, detector, guest, key_file=KEY):
         await ws.accept()
         try:
             while True:
-                await ws.send_json({k: current(k) for k in CHANNELS})
+                await ws.send_json({k: current(k) for k in channels})
                 try:
                     message = await asyncio.wait_for(ws.receive_text(), .095)
                     if message == "STOP":
@@ -108,7 +119,7 @@ def attach_bench(app, command, detector, guest, key_file=KEY):
 
     @app.websocket("/api/v1/bench/input/{name}")
     async def input_stream(ws: WebSocket, name: str):
-        if name not in CHANNELS or not local(ws):
+        if name not in channels or not local(ws):
             return await ws.close(code=1008)
         await ws.accept()
         expected = hmac.new(key.encode(), name.encode(), hashlib.sha256).hexdigest()
@@ -178,3 +189,5 @@ def attach_bench(app, command, detector, guest, key_file=KEY):
                 await ws.close()
             except (WebSocketDisconnect, RuntimeError, OSError):
                 pass
+
+    return recent_motion

@@ -241,6 +241,21 @@ button.aid-button:hover,.real:hover {background:#633637;color:white}
 .bench-actions {display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0 4px}
 .bench-actions select {padding:9px 29px 9px 10px}
 .mouse-panel {margin-top:14px}
+.extra-replay {margin-top:14px}
+.extra-replay .work-right {margin:12px auto 0;max-width:780px}
+.outlook {display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0;padding:10px 0;border-top:1px solid var(--line);font-size:13px}
+.outlook b,.outlook small {display:block}
+.outlook b {margin-top:4px}
+.outlook>span,.evidence-list span {font-size:12px;color:var(--muted);line-height:1.55}
+.outlook>span {text-align:right;flex:none}
+.evidence {display:flex;align-items:center;gap:20px;margin-top:14px}
+.event-summary {flex:1;min-width:0}
+.evidence-list {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(175px,100%),1fr));gap:14px;margin:12px 0}
+.evidence-list>div {display:grid;align-content:start;gap:4px;overflow-wrap:anywhere}
+.evidence-list b {font-size:14px}
+.reconstruction {width:min(25%,240px);text-align:center}
+.reconstruction svg {display:block;width:100%;background:#0b131b;border-radius:9px;margin-bottom:7px}
+@media(max-width:700px){.evidence{flex-direction:column;align-items:stretch}.reconstruction{width:min(100%,300px);margin:auto}}
 .mouse-layout {display:grid;grid-template-columns:minmax(0,1.3fr) minmax(240px,1fr);gap:16px;margin-top:14px}
 .capture-pad {display:flex;flex-direction:column;justify-content:center;gap:6px;min-height:96px;padding:16px 18px;
   border:1px dashed #3a4a58;border-radius:10px;background:#0e151b;color:var(--dim)}

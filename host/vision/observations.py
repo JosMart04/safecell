@@ -28,14 +28,17 @@ class Observation:
     microns: int = 250
     photo: int = 0
     action: int = 0
+    tracked: bool = False
 
     def encode(self):
         fields = [self.mode, self.session, self.seq, self.now, self.capture, self.captured,
                   self.quality, self.calibrated, *self.zone, self.mouse, self.counts,
                   self.microns, self.photo, self.action, len(self.hands)]
         for hand in self.hands:
+            if self.tracked:
+                fields.append(hand["track"])
             fields.extend(n for xy in hand["points"] for n in xy)
-        line = "SC3 " + " ".join(map(str, fields)) + "\n"
+        line = ("SC4 " if self.tracked else "SC3 ") + " ".join(map(str, fields)) + "\n"
         if len(line) > 1023:
             raise ValueError("Oversized snapshot")
         return line.encode("ascii")

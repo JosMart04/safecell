@@ -1,6 +1,9 @@
 import {useEffect, useState} from "react"
+import type {Prediction,Result} from "./Workcell"
 
 export type Row = {
+  trigger:string, frame_key?:string|null, board_ack?:number|null, board_state?:string|null,
+  board_output?:number|null, board_later?:string|null, board_boot?:number|null,
   generation:number, vision:string, vision_capture:number, lost:number,
   id: number, ms: number, session: number, seq: number, a: string, b: string,
   permit: number, renew: number, reason: string, first: string, sample: number | null,
@@ -8,10 +11,14 @@ export type Row = {
   denied: number, ticks: number, event: string, event_seq: number, capture: number
 }
 export type Incident = {
+  camera:string|null, trigger:string, origin:string, controller_origin:string, omitted:number, profile:string,
   id: number, ms: number, session: number, name: string, cause: string, first: string,
   gaps: number, recovered: boolean, run_id: string
 }
-export type Detail = Incident & {rows: Row[]}
+export type Detail = Incident & {rows: Row[], observations:Record<string,{
+  channel:string, capture:number, quality:string, vision:string, distance:number|null,
+  hands:Result["hands"], zone:number[], prediction:Prediction, workpiece?:Result["workpiece"]
+}>}
 export type Point = [number, number | null, number | null]
 export type Frame = {
   profile?:string

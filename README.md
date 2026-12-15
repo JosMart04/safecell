@@ -70,6 +70,13 @@ SC_DASHBOARD_PORT=8098 make dashboard-supervised
 
 The first launch builds a separate private QNX image with an enforcing security policy. Open [Workcell on localhost](http://127.0.0.1:8098/) and check for **SUPERVISED** and **QNX connected**. The camera starts off.
 
+**Try the inputs without arming the simulator**
+
+- **Play example clip** runs the local Apache-2.0 OpenCV Zoo example through the two models and QNX geometry. Stop the clip or select **Enable camera** to switch to a live input. The example has no control privileges.
+- **Workpiece mouse → Capture mouse** on the laptop sends relative motion to a separate QNX observer. Move in both directions and press **Esc** to release. The mouse remains available with both cameras. Browser input combines pointing devices.
+- **QNX trajectory** shows an experimental, advisory projection over at most 500 ms of image motion. A dashed line indicates a possible intersection. The estimate is relative to capture time, has no physical scale and never controls the permit.
+- **Incidents → Decision evidence** reconstructs the selected hand landmarks and zone, the QNX trigger and independently matched simulator acknowledgments. Export JSONL to retain the observations without camera images. See [interpretation and limits](docs/supervised.md#trajectory-and-incident-evidence).
+
 1. Select **Enable camera** on the device that should supervise the session. Show an open hand outside the yellow band until **HAND TRACKED** appears.
 2. Keep the hand visible. Select **Reset**, wait for **READY**, then select **Start**. Confirm both **QNX PERMIT 1** and **OUTPUT ON**.
 3. Move through yellow and into red. Compare the QNX decision with the simulator's independently reported output.

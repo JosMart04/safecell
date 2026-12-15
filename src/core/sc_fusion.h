@@ -12,6 +12,8 @@ typedef struct {
     int mode, session, seq, now, capture, captured, quality;
     int calibrated, zone_x, zone_y, zone_w, zone_h;
     int mouse, counts, microns, photo, action, hands;
+    int track[SC_MAX_HANDS];
+    bool tracked;
     point_t joints[SC_MAX_HANDS][SC_POINTS];
 } observation_t;
 

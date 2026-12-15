@@ -65,13 +65,13 @@ vpath sc_%.c $(wildcard src/qnx/*/) tests/integration
 .PHONY: native prepare-h2 test-h2 dashboard web-build web-install
 native: $(addprefix $(NATIVE)/sc-,$(PROGRAMS)) $(NATIVE)/sc-fusion
 
-FUSION := src/qnx/fusion/sc_fusion_main.c src/core/sc_fusion.c
+FUSION := src/qnx/fusion/sc_fusion_main.c src/core/sc_fusion.c src/core/sc_prediction.c
 
-$(NATIVE)/sc-fusion: $(FUSION) $(NATIVE_HEADERS) Makefile
+$(NATIVE)/sc-fusion: $(FUSION) src/core/sc_prediction.h $(NATIVE_HEADERS) Makefile
 	@mkdir -p $(@D)
 	$(QCC) $(NATIVE_FLAGS) $(FUSION) -lm -o $@
 
-build/host/sc-fusion: $(FUSION) src/core/sc_fusion.h Makefile
+build/host/sc-fusion: $(FUSION) src/core/sc_prediction.h src/core/sc_fusion.h Makefile
 	@mkdir -p $(@D)
 	$(HOST_CC) $(WARN) $(FUSION) -lm -o $@
 

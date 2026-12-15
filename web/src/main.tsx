@@ -7,8 +7,8 @@ import {
   SkipBack, SkipForward, SlidersHorizontal, SquareStack, Timer, Unplug, Scan
 } from "lucide-react"
 import {Chart} from "./Chart"
-import {Preview, Workcell} from "./Workcell"
-import {Bench} from "./Bench"
+import {Preview, Workcell, Traces, Zone, Projection} from "./Workcell"
+import {Bench, SupervisedMouse} from "./Bench"
 import {Assistance} from "./Assistance"
 import {Guide} from "./Guide"
 import {clock, count, useTelemetry, type Detail, type Frame, type Incident, type Point, type Row} from "./data"
@@ -111,7 +111,7 @@ function Export({item}:{item:Detail}) {
     const csv=kind==="csv"
     const contents=csv
       ? [["run_id","origin",...Object.keys(rows[0])],
-          ...rows.map(row=>[item.run_id,"SIMULATED",...Object.values(row)])]
+          ...rows.map(row=>[item.run_id,item.origin,...Object.values(row)])]
           .map(fields=>fields.map(v=>'"'+String(v??"").replaceAll('"','""')+'"').join(",")).join("\r\n")+"\r\n"
       : [{incident},...rows].map(record=>JSON.stringify(record)).join("\n")+"\n"
     const uri=URL.createObjectURL(new Blob([contents],{type:csv?"text/csv":"application/x-ndjson"}))
@@ -123,6 +123,40 @@ function Export({item}:{item:Detail}) {
   }
   return <div className="exports">{(["jsonl","csv"] as const).map(f=>
     <button key={f} onClick={()=>save(f)}><Download/>{f.toUpperCase()}</button>)}</div>
+}
+
+function Evidence({item,row,lock}:{item:Detail,row:Row,lock:number}){
+  const eye=row.frame_key?item.observations[row.frame_key]:null
+  const reply=item.rows.find((r,i)=>i>lock && r.session===item.session && r.board_output===0)
+  const expired=item.rows.findLast((r,i)=>i<=lock && r.session===item.session && r.board_later==="EXPIRED")
+  const feedback=reply?"OFF · ACK #"+reply.board_ack:expired?"Lease expired after ACK #"+expired.board_ack:"No matched reply"
+  return <section className="panel evidence">
+    {item.profile==="SUPERVISED" && <div className="reconstruction">
+      {eye?<svg viewBox="0 0 640 480" role="img" aria-label="Reconstructed landmarks at the selected event">
+        <Zone box={eye.zone} entry={eye.distance===0}/><Traces hands={eye.hands}/>
+        <Projection prediction={eye.prediction}/>
+      </svg>:<span>No matched frame</span>}
+      <small>Landmarks only · No video</small>
+    </div>}
+    <div className="event-summary">
+      <h2>Decision evidence</h2>
+      <div className="evidence-list">
+        {item.profile==="SUPERVISED" && <div><small>Selected camera input</small>
+          <b>{eye?(eye.channel==="phone"?"USB phone":"Laptop")+" · #"+eye.capture:"Unknown"}</b>
+          <span>{eye?.vision??"No observation"}{row.vision==="STALE"?" · EXPIRED":row.vision==="WAITING"?" · DISCONNECTED":""}</span>
+          {eye && eye.distance!==0 && row.vision!=="STALE" && row.vision!=="WAITING" &&
+            <span>Experimental · {eye.prediction.eta_ms!=null?"Projected entry in "+eye.prediction.eta_ms+" ms":eye.prediction.trend}</span>}
+          {eye?.workpiece && <span>Mouse · {eye.workpiece.direction} · {eye.workpiece.x} counts · {eye.workpiece.receive_gap_ms} ms receipt gap</span>}
+        </div>}
+        <div><small>QNX decision #{row.id}</small><b>{row.b} · Permit {row.permit}</b>
+          <span>Shadow A · {row.a}</span><span>Lock trigger · {item.trigger.replaceAll("_"," ")}</span></div>
+        {item.controller_origin==="SIMULATOR" && <div><small>ESP32 simulator · Lock outcome</small>
+          <b>{feedback}</b><span>{reply?"Sample #"+reply.seq+" · Boot "+reply.board_boot:"Independent controller clock"}</span>
+          <span>Selected event · {row.board_ack?"ACK #"+row.board_ack+" / "+row.board_state:"No direct ACK"}</span></div>}
+      </div>
+      <p className="hint">Source · {item.origin} · QNX OS 8.0 · {item.controller_origin==="SIMULATOR"?"Virtual UART · No physical output":"Controller "+item.controller_origin}</p>
+    </div>
+  </section>
 }
 
 function Replay({item,back}: {item:Detail,back:()=>void}) {
@@ -153,7 +187,8 @@ function Replay({item,back}: {item:Detail,back:()=>void}) {
   const near = rows.findLastIndex((r,i)=>i<lock && r.event==="SAMPLE" && r.renew===1)
   const milestones = [
     ["Last renewal",near],["Lock",lock],
-    ["New sample",rows.findIndex((r,i)=>i>lock && r.accepted>rows[lock].accepted)],
+    ["Output off",rows.findIndex((r,i)=>i>lock && r.board_output===0 && r.session===item.session)],
+    ["New sample",item.controller_origin==="SIMULATOR"?-1:rows.findIndex((r,i)=>i>lock && r.accepted>rows[lock].accepted)],
     ["Reset",rows.findIndex((r,i)=>i>lock && r.event==="RESET")],
     ["Restart",rows.findIndex((r,i)=>i>lock && r.event==="START" && r.b==="RUNNING")]
   ] as const
@@ -165,6 +200,7 @@ function Replay({item,back}: {item:Detail,back:()=>void}) {
     <div className="grid">
       <Chart points={points.reverse()} row={row} lock={item.ms}/><Decision row={row}/>
     </div>
+    <Evidence item={item} row={row} lock={lock}/>
     <section className="panel replay">
       <div className="heading"><h2><Timer/>Incident timeline</h2><span className="sub">First cause · {item.first}</span></div>
       <div className="player">
@@ -174,11 +210,11 @@ function Replay({item,back}: {item:Detail,back:()=>void}) {
         <input type="range" aria-label="Event index" min={0} max={last} value={index} onChange={e=>go(+e.target.value)}/>
         <code>{delta>0?"+":""}{delta} ms</code>
       </div>
-      <div className="milestones">{milestones.map(([label,i])=>
+      <div className="milestones">{milestones.filter(([label,i])=>i>=0 || !["Output off","New sample"].includes(label)).map(([label,i])=>
         <button key={label} disabled={i<0} className={index===i?"selected":""} onClick={()=>go(i)}>{label}</button>)}</div>
       <p>Event <code>#{row.id} · {row.event}</code> · Last accepted sample <code>#{row.seq}</code> ·
-        {item.cause==="TICK"?" Timer pulse":item.cause==="ZONE_ENTRY"?" A hand crossing":
-          item.cause==="VISION_LOST"?" Loss of tracking":" IPC freshness check"} triggered the lock at {clock(item.ms)} guest uptime.</p>
+        {" "}{item.trigger.replaceAll("_"," ")} triggered the lock at {clock(item.ms)} guest uptime.</p>
+      {item.omitted>0 && <p className="amber">Outside the recording window · {item.omitted} events skipped before manual recovery.</p>}
       {item.gaps>0 && <p className="red">This recording has gaps.</p>}
       {!item.recovered && <p className="amber">This snapshot ends before recovery. Reopen it from Incidents after the restart.</p>}
     </section>
@@ -215,6 +251,7 @@ function App() {
   const supervised=frame?.profile==="SUPERVISED"
   const [page,setPage]=useState(5)
   const [bench,setBench]=useState(location.hash==="#bench")
+  const [showReplay,setShowReplay]=useState(false)
   const [available,enableBench]=useState(false)
   useEffect(()=>{void fetch("/api/v1/bench/status").then(r=>enableBench(r.ok)).catch(()=>enableBench(false))},[])
   const [item,setItem]=useState<Detail|null>(null)
@@ -246,7 +283,7 @@ function App() {
       {page===5 && supervised && <div className="title supervised-title"><div>
         <h1>Workcell <span className="tag"><FlaskConical/>Supervised</span></h1>
         <div className="meta">QNX OS 8.0 <i/> ESP32 simulator <i/> No physical outputs</div>
-        <p className="lede">The first camera you start supervises the permit. A second camera shows independent alerts.</p>
+        <p className="lede">The first camera supervises. The second view, example clip and workpiece mouse are advisory.</p>
       </div><button className="secondary" onClick={()=>nav(2)}>Incidents <ArrowRight/></button></div>}
       {page===5 && !supervised && <div className="title"><div><h1>Workcell <span className="tag"><FlaskConical/>{bench&&available?"Bench":"Simulation"}</span></h1>
         <div className="meta">QNX OS 8.0 <i/> {bench&&available?"Advisory":"Replay"} <i/> No physical outputs</div>
@@ -268,6 +305,15 @@ function App() {
         {!frame && page===5 && <div className="panel">Waiting for QNX telemetry…</div>}
         {page===6 && <Assistance/>}
       </div>}
+      {supervised && page===5 && location.port!=="8139" && <>
+        <SupervisedMouse/>
+        <section className="panel extra-replay">
+          <button className="secondary" aria-expanded={showReplay} onClick={()=>setShowReplay(!showReplay)}>
+            <FlaskConical/>{showReplay?"Close scripted replay":"Side view & 3D replay"}</button>
+          <p className="hint">Separate QNX exercise · Synthetic sensors · No control over the simulator</p>
+          {showReplay && <Workcell/>}
+        </section>
+      </>}
       {page<5 && <>
       {error && <p role="alert" className="red">{error}</p>}
       {item ? <Replay item={item} back={()=>nav(0)}/> : <>

@@ -43,6 +43,14 @@ class Tracker:
     def update(self, hands):
         remaining = self.previous.copy()
         self.previous = {}
+        # Retire ambiguous tracks instead of differentiating across two hands.
+        wrists = [np.asarray(h["points"][0], dtype=np.float64) for h in hands]
+        if len(wrists) == 2 and np.linalg.norm(wrists[0]-wrists[1]) < 90:
+            remaining.clear()
+        for wrist in wrists:
+            distances = sorted(np.linalg.norm(p[0]-wrist) for p in remaining.values())
+            if len(distances) == 2 and distances[1]-distances[0] < 30:
+                remaining.clear()
         for hand in hands:
             points = np.asarray(hand["points"], dtype=np.float64)
             costs = {i: np.linalg.norm(p[0]-points[0]) for i, p in remaining.items()}
