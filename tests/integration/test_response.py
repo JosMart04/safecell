@@ -60,3 +60,39 @@ class Release(unittest.TestCase):
         read.return_value='{"time":101,"state":"REQUEST_SENT","run":"test","incident":12}'
         self.assertEqual(call_state(sample()),"REQUEST_SENT")
         self.assertEqual(call_state(sample("CLOSED")),"DISARMED")
+
+    def test_attended_windows_confirmation(self):
+        for consent,seconds,phase,outcome in (
+                (False,2,"HELP","CANCELLED"),(True,46,"HELP","CANCELLED"),
+                (True,4,"CLOSED","DISARMED"),(True,4,"HELP","REQUEST_SENT")):
+            initial=sample("IDLE")
+            initial["current"]["id"]=10
+            calls=[]
+            with (self.subTest(consent=consent,seconds=seconds,phase=phase),
+                  patch.object(dial.sys,"argv",["private_call.py","--prepare"]),
+                  patch.object(dial.sys,"platform","win32"),
+                  patch.object(dial,"contacts",return_value=["+519"+"0"*8]),
+                  patch.object(dial.Path,"read_text",return_value=""),
+                  patch.object(dial,"report",side_effect=lambda run,state,*args:calls.append(state)),
+                  patch.object(dial,"status",side_effect=[initial,sample(),sample(phase)]),
+                  patch.object(dial,"monotonic",side_effect=[0,1,2,2+seconds,3+seconds]),
+                  patch.object(dial,"confirm_private_call",return_value=consent) as ask,
+                  patch.object(dial,"claim",return_value=True),
+                  patch.object(dial,"android",return_value="REQUEST_SENT") as android):
+                dial.main()
+                ask.assert_called_once_with(1,"00")
+                self.assertEqual(calls,["CONFIRM",outcome])
+                self.assertEqual(android.call_count,int(outcome=="REQUEST_SENT"))
+
+    @patch("host.api.server.time",return_value=100)
+    @patch("host.api.server.Path.read_text")
+    def test_ready_is_short_lived_and_confirmation_is_incident_bound(self,read,clock):
+        read.return_value='{"time":99,"state":"PREPARED","run":"test"}'
+        self.assertEqual(call_state(sample("IDLE")),"PREPARED")
+        clock.return_value=102
+        self.assertEqual(call_state(sample("IDLE")),"DISARMED")
+        read.return_value='{"time":101,"state":"CONFIRM","incident":12,"run":"test"}'
+        self.assertEqual(call_state(sample()),"CONFIRM")
+        self.assertEqual(call_state(sample("NO_REPLY")),"DISARMED")
+        clock.return_value=146
+        self.assertEqual(call_state(sample()),"DISARMED")

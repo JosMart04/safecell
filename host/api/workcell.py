@@ -8,7 +8,7 @@ import struct
 from time import monotonic
 
 import cv2
-from fastapi import WebSocket, WebSocketDisconnect
+from fastapi import WebSocket, WebSocketDisconnect, HTTPException
 import numpy as np
 
 from host.vision.detector import Detector, Tracker, demo_frames
@@ -99,7 +99,7 @@ def infer(detector, tracker, frame, clip, timestamp):
 
 
 async def visual(socket, send, detector, guarded=False, publish=None, secondary=False,
-                 record=None, recent_motion=None, pair=None, peer=None):
+                 record=None, recent_motion=None, pair=None, peer=None, session=1):
     zone = zone_from(socket.query_params)
     band = int(socket.query_params.get("band", "55"))
     predictive = int(socket.query_params.get("predictive", "0"))
@@ -145,7 +145,7 @@ async def visual(socket, send, detector, guarded=False, publish=None, secondary=
             elapsed = round((monotonic()-start)*1000)
             last_observed = max(last_observed, timestamp+elapsed)
             last_capture = timestamp
-            obs = Observation(1, seq, last_observed, capture, timestamp, hands,
+            obs = Observation(session, seq, last_observed, capture, timestamp, hands,
                               mode=1 if clip else 2, quality=quality, calibrated=calibrated,
                               zone=zone, photo=-1, mouse=0, tracked=True,
                               context=pair(start, motion) if pair else None)
@@ -190,6 +190,20 @@ def attach(app, command, guard=None, monitor=None):
     available = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
     cv2.setNumThreads(max(1, min(4, available // 2, int(os.getenv("SC_VISION_THREADS", "4")))))
     slots = asyncio.Semaphore(8)
+    lessons = None
+    lesson_lock = asyncio.Lock()
+
+    @app.get("/api/v1/rehearsal")
+    async def rehearsal():
+        nonlocal lessons
+        async with lesson_lock:
+            if lessons is None:
+                from host.vision.rehearsal import build
+                try:
+                    lessons = await build(command)
+                except (ValueError, OSError, asyncio.TimeoutError) as exc:
+                    raise HTTPException(503,"QNX rehearsal unavailable") from exc
+            return lessons
 
     @app.websocket("/api/v1/workcell/{channel}")
     async def stream(socket: WebSocket, channel: str):

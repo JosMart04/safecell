@@ -22,6 +22,23 @@ deny() {
     grep 'Operation not permitted' deny.log
 }
 
+# The host exposes this action only on the supervised simulator.
+# Replacing a retired producer must not issue RESET or START.
+if [ "$mode" = relink ]; then
+    case "$2" in ""|*[!0-9]*) exit 2;; esac
+    check '"b":"LOCKED"' '"permit":0' '"vision":"WAITING"'
+    if [ "$3" = 1 ]; then
+        check '"lost":1'
+        ctl SESSION "$2"
+    fi
+    check '"lost":0' '"sample":null' '"session":'"$2"','
+    on -T sc_link_t -p 15 ./sc-link "$2" </dev/null > link.log 2>&1 &
+    link=$!
+    sleep 0.5
+    kill -0 "$link"
+    exit
+fi
+
 # Manual LED bench. One whitelisted operator action per call, issued from the host CLI.
 if [ "$mode" = op ]; then
     need() { [ -f "$1.pid" ] || { echo "No $1 running"; exit 3; }; }

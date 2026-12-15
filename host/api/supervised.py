@@ -27,7 +27,9 @@ def thumbnail(frame):
 
 
 class Supervised:
-    def __init__(self, fusion, operator, lab=None):
+    def __init__(self, fusion, operator, lab=None, relink=None):
+        self.relink = relink
+        self.restoring = False
         self.lab = lab
         self.fusion = fusion
         self.operator = operator
@@ -98,7 +100,7 @@ class Supervised:
         async def camera(ws: WebSocket):
             channel = "phone" if is_phone(ws) else "laptop"
             role = ws.query_params.get("role", "auto")
-            if (not local(ws) or (self.lab and self.lab.running)
+            if (not local(ws) or self.restoring or (self.lab and self.lab.running)
                     or channel in self.connected or ws.query_params.get("source") != "camera"
                     or set(ws.query_params) - {"source", "zone", "role", "band", "predictive"}
                     or role not in ("auto", "view")):
@@ -118,7 +120,9 @@ class Supervised:
                 async with guest(self.fusion if guarded else observer, guarded=guarded) as send:
                     await ws.send_json({"ready": True, "owner": self.owner if guarded else "",
                                         "channel": channel, "primary": self.primary})
+                    current = monitor.snapshot().get("current") or {}
                     await visual(ws, send, detector if guarded else advisory_detector, guarded=guarded,
+                                 session=current.get("session", 1) if guarded else 1,
                                  publish=self.publish_phone if channel == "phone" else None,
                                  secondary=not guarded,
                                  pair=self.pair if guarded else None,
@@ -140,6 +144,44 @@ class Supervised:
                     await ws.close()
                 except (RuntimeError, OSError, WebSocketDisconnect):
                     pass
+
+        @app.post("/api/v1/simulator/relink/{generation}")
+        async def restore(request: Request, generation: int):
+            if not local(request) or is_phone(request) or request.headers.get("x-safecell-relink") != "simulation":
+                raise HTTPException(403, "Use the local simulator console")
+            snapshot = monitor.snapshot()
+            row, board = snapshot.get("current") or {}, snapshot.get("controller") or {}
+            if (not self.relink or self.pending or self.connected or (self.lab and self.lab.running)
+                    or board.get("origin") != "SIMULATION" or board.get("logical_output") != 0
+                    or row.get("generation") != generation or row.get("b") != "LOCKED" or row.get("permit") != 0
+                    or row.get("response") not in ("IDLE","CLOSED") or row.get("vision") != "WAITING"
+                    or not (row.get("lost") or (row.get("reason") == "SESSION" and row.get("sample") is None))):
+                raise HTTPException(409,"Stop both cameras and close the response check before reconnecting")
+            session = row["session"] + int(bool(row["lost"]))
+            if not 1 <= session <= 2147483647:
+                raise HTTPException(409, "Start a new simulator instance")
+            self.restoring = self.pending = True
+            try:
+                proc = await asyncio.create_subprocess_exec(*self.relink, str(session), str(int(bool(row["lost"]))),
+                                                            stdout=asyncio.subprocess.DEVNULL)
+                try:
+                    result = await asyncio.wait_for(proc.wait(), 6)
+                except asyncio.TimeoutError:
+                    proc.kill()
+                    await proc.wait()
+                    result = 1
+                if not result:
+                    for _ in range(40):
+                        await asyncio.sleep(.1)
+                        frame = monitor.snapshot()
+                        r, b = frame.get("current") or {}, frame.get("controller") or {}
+                        if (r.get("session")==session and r.get("b")=="LOCKED" and not r["lost"]
+                                and r["sample"] is not None and r["sample"] < r["limit"]
+                                and b.get("session")==session and b.get("state")=="ARMED" and not b["logical_output"]):
+                            return {"session":session, "permit":0}
+                raise HTTPException(409,"No fresh controller acknowledgement. Check session status.")
+            finally:
+                self.restoring = self.pending = False
 
         @app.post("/api/v1/supervised/{action}/{generation}")
         async def operate(request: Request, action: str, generation: int):

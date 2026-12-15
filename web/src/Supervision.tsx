@@ -14,20 +14,36 @@ export function Supervision({frame, owner, camera, result}:{
   const ready=r?.b==="READY", running=r?.b==="RUNNING"
   const tracked=r?.vision==="TRACKED" && result?.vision==="HAND TRACKED" && result.quality==="VISIBLE"
   const check=!!r?.response && !["IDLE","CLOSED"].includes(r.response)
-  const canAct=!check && !!owner && !!camera && !!board && tracked && !sending && !r?.lost
+  const retired=!!r?.lost || (r?.reason==="SESSION" && r.sample==null)
+  const fresh=!!r && r.sample!==null && r.sample<r.limit && !retired
+  const canAct=!check && !!owner && !!camera && !!board && tracked && !sending && fresh && !frame.lab_running
+  const canRestore=retired && !!board && !check && !camera && !frame.primary_camera && board.logical_output===0 &&
+    board.origin==="SIMULATION" && !sending && !frame.lab_running && location.port!=="8139"
+  async function restore(){
+    if(!r || !canRestore)return
+    send("LINK");report("")
+    try{
+      const res=await fetch("/api/v1/simulator/relink/"+r.generation,{method:"POST",headers:{"X-SafeCell-Relink":"simulation"}})
+      if(!res.ok)throw Error()
+    }catch{report("Could not verify the new session. Stop both cameras, then retry on the laptop.")}
+    finally{send("")}
+  }
   const risk:Record<string,string>={PAUSED_REACH:"Feed paused while the hand kept approaching",REVERSAL_REACH:"Rapid feed reversal while the hand kept approaching"}
   const reason=r?.first && risk[r.first]?risk[r.first]:r?.first==="ZONE_ENTRY"?"Hand entered the red zone":
     r?.first==="VISION_LOST"?"Hand tracking was lost":r?.reason.replaceAll("_"," ")
   const step=!r || !board?"Waiting for QNX and the ESP32 simulator.":
     frame.lab_running?"A separate QNX experiment is running. Camera controls will return when it finishes.":
     check?"Finish the response check before resetting the session.":
-    r.lost?"Controller disconnected. Restart the simulator session.":
+    retired?camera||frame.primary_camera?"The controller link expired. Stop both cameras. Choose Reconnect simulator on the laptop.":
+      "The controller link expired. Reconnect the simulator on the laptop. Output stays off.":
+    !fresh?"Waiting for a fresh controller sample. The last grant cannot be reused.":
     !owner && frame.primary_camera?"Supervision is active on the "+(frame.primary_camera==="phone"?"USB phone":"laptop")+". Use Reset and Start there. Stop that camera to switch.":
     camera && result?.state==="ADVISORY"?"This camera is advisory. Select Use for supervision to take control.":
-    !camera?"Enable the camera and show an open hand to the left of the red box.":
+    !camera?"Enable the camera and show an open hand outside both the red and yellow areas.":
     !owner?"Connecting to the camera stream…":
     running?"Move your hand into the red box. Watch the QNX permit and the simulated output.":
-    !tracked?"Keep one hand in view, outside the yellow band. Wait for HAND TRACKED.":
+    !tracked?r.vision==="ENTRY"||r.vision==="WARNING"?"Move both hands out of red and yellow. Keep a hand visible.":
+      "Show a hand outside the yellow band. Wait for HAND TRACKED on the supervising camera.":
     ready?"Reset accepted. Select Start while your hand stays in view.":
     "Hand tracked. Select Reset, then Start. Keep your hand in view."
   async function operate(action:"RESET"|"START"){
@@ -51,6 +67,12 @@ export function Supervision({frame, owner, camera, result}:{
       </div>
       {r?.b==="LOCKED" && r.reason!=="BOOT" && <p role="alert" className="guard-cause">First cause · {reason}</p>}
       <p className="explain" aria-live="polite">{step}</p>
+      {retired && location.port!=="8139" && <button className="secondary" disabled={!canRestore} onClick={()=>void restore()}>
+        {sending==="LINK"?"Verifying new session…":"Reconnect simulator"}</button>}
+      <div className="gate-list" aria-label="Reset and Start requirements">
+        {[[fresh,"Controller"],[!!owner,"Camera owner"],[tracked,"Hand tracked"],[!!r&&!check,"Check closed"]].map(([ok,label])=>
+          <span key={String(label)} className={ok?"mint":"amber"}>{ok?"✓":"○"} {label}</span>)}
+      </div>
       <div className="guard-actions">
         <button className="primary" disabled={!canAct || r?.b!=="LOCKED"} onClick={()=>void operate("RESET")}><RotateCcw/>{sending==="RESET"?"Resetting…":"Reset"}</button>
         <button className="primary" disabled={!canAct || !ready} onClick={()=>void operate("START")}><Play/>{sending==="START"?"Starting…":"Start"}</button>
@@ -79,7 +101,7 @@ export function Supervision({frame, owner, camera, result}:{
     <section className="panel guard-guide">
       <h2><ScanLine/>Try a crossing</h2>
       <p>On the supervised camera, <b className="amber">yellow</b> warns and <b className="red">red</b> withdraws the permit. If tracking expires, QNX locks the session too.</p>
-      <p>Move back into view and select Reset, then Start. Returning your hand alone cannot restart the simulator.</p>
+      <p>Close the injury check if prompted. Move back into view and select Reset, then Start. Returning your hand alone cannot restart the simulator.</p>
     </section>
   </div>
 }

@@ -229,9 +229,9 @@ def call_state(frame):
         elapsed = time() - data["time"]
         state = data["state"]
         if frame["run_id"] == data["run"] and frame["connected"]:
-            if state in ("ARMED", "DRILL_READY") and 0 <= elapsed < 2:
+            if state in ("PREPARED", "ARMED", "DRILL_READY") and 0 <= elapsed < 2:
                 return state
-            if (state in ("REQUEST_SENT", "SIMULATED", "UNAVAILABLE") and 0 <= elapsed < 300
+            if (state in ("REQUEST_SENT", "SIMULATED", "UNAVAILABLE", "CONFIRM", "CANCELLED") and 0 <= elapsed < (45 if state=="CONFIRM" else 300)
                     and frame["current"]["response"] == "HELP"
                     and data["incident"] == frame["current"]["response_id"]):
                 return state

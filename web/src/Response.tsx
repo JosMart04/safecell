@@ -3,6 +3,9 @@ import type {Frame} from "./data"
 
 const channels:Record<string,string>={
   DISARMED:"No private phone armed · local guide available",
+  PREPARED:"Private test ready · Windows will ask before calling",
+  CONFIRM:"Confirm the test call in Windows within 45 seconds. Keep this check open.",
+  CANCELLED:"Private call cancelled · no retry",
   ARMED:"Real private test call armed · confirmation required",
   DRILL_READY:"Private phone simulation ready",
   REQUEST_SENT:"Android accepted the request · ringing and answer unverified",
@@ -36,7 +39,7 @@ export function ResponsePanel({frame,guide,reading}:{frame:Frame,guide:()=>void,
   },[frame.run_id,r?.response_id,cue,muted,reading])
   async function respond(action:"CHECK_OK"|"HELP"){
     if(!r||pending)return
-    if(action==="HELP" && !window.confirm(channel==="ARMED"?
+    if(action==="HELP" && !window.confirm(channel==="PREPARED"?"Request help in the exercise and show a separate Windows confirmation for one real private call?":channel==="ARMED"?
       "Request help and allow one real private call to the preselected volunteer?":
       "Request help in the exercise? A separately armed private phone may call the test contact. Emergency services will not be contacted."))return
     send(true);note("")
@@ -60,7 +63,7 @@ export function ResponsePanel({frame,guide,reading}:{frame:Frame,guide:()=>void,
     <div className="response-actions">
       {cue && <button className="secondary" disabled={pending} onClick={()=>void respond("CHECK_OK")}>{check?"I'm OK":"Close check"}</button>}
       {!escalated && <button className="primary" disabled={pending||!r||frame.lab_running} onClick={()=>void respond("HELP")}>
-        {channel==="ARMED"?"Help + private call":"Request help"}</button>}
+        {channel==="PREPARED"?"Request help · test phone":channel==="ARMED"?"Help + private call":"Request help"}</button>}
       {cue&&<><button className="secondary" onClick={guide}>First aid guide</button>
         {!reading&&<button className="link" onClick={()=>{if(!muted&&!silent&&!audio.current?.paused){mute(true)}else{mute(false);play()}}}>
           {speaking?"Mute voice":"Replay voice"}</button>}</>}

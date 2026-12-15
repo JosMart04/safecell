@@ -69,7 +69,7 @@ def android(number):
 
 
 def report(run, state, incident=0):
-    if state not in ("ARMED", "DRILL_READY"):
+    if state not in ("PREPARED", "ARMED", "DRILL_READY"):
         print(state, flush=True)
     dest = STATE / "private-call.json"
     tmp = dest.with_suffix(".tmp")
@@ -77,16 +77,31 @@ def report(run, state, incident=0):
     tmp.replace(dest)
 
 
+def confirm_private_call(index, suffix):
+    """A local Windows prompt is mandatory for attended screen preparation."""
+    import ctypes
+    message = (f"Place one REAL test call on the USB phone to private contact {index} "
+               f"ending in {suffix}?\n\nConfirm the recipient has agreed, the phone is unlocked "
+               "and you accept possible carrier charges. This is not an emergency service. "
+               "No means cancel. There is no automatic retry.")
+    return ctypes.windll.user32.MessageBoxW(None, message, "SafeCell | Confirm one private test call",
+                                           0x04 | 0x100 | 0x30 | 0x40000) == 6
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--arm", action="store_true", help="Allow one real private attempt after explicit confirmation")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--prepare", action="store_true", help="Require an explicit Windows confirmation after HELP")
+    mode.add_argument("--arm", action="store_true", help="Allow one real private attempt after explicit confirmation")
     parser.add_argument("--contact", type=int, choices=(1,2,3), default=1)
     args = parser.parse_args()
     number = None
-    if args.arm:
+    if args.prepare and sys.platform != "win32":
+        sys.exit("On-screen confirmation requires Windows")
+    if args.arm or args.prepare:
         values = contacts((ROOT/"local/.env").read_text(encoding="utf-8-sig"))
         number = values[args.contact-1]
-        if input(f"Confirm consent, unlocked USB phone and contact {args.contact} ending {number[-2:]}. "
+        if args.arm and input(f"Confirm consent, unlocked USB phone and contact {args.contact} ending {number[-2:]}. "
                  "Type ARM to allow one real call for two minutes: ") != "ARM":
             return
     initial = status()
@@ -94,7 +109,7 @@ def main():
     row = initial.get("current") or {}
     if initial.get("profile") != "SUPERVISED" or row.get("response") not in ("CLOSED", "IDLE"):
         raise ValueError("Start from an idle exercise")
-    stop = monotonic()+120
+    stop = monotonic()+(900 if args.prepare else 120)
     while monotonic() < stop:
         frame = status()
         if frame["run_id"] != run or not frame["connected"] or frame.get("lab_running"):
@@ -104,6 +119,12 @@ def main():
             if not number:
                 report(run,"SIMULATED",incident)
                 return
+            if args.prepare:
+                report(run,"CONFIRM",incident)
+                prompt_at = monotonic()
+                if not confirm_private_call(args.contact,number[-2:]) or monotonic()-prompt_at > 45:
+                    report(run,"CANCELLED",incident)
+                    return
             if not claim(STATE,run,incident):
                 return
             # Re-read after claiming. A closed or replaced incident cannot be dispatched.
@@ -117,7 +138,7 @@ def main():
                 result = "UNAVAILABLE"
             report(run,result,incident)
             return
-        report(run,"ARMED" if number else "DRILL_READY")
+        report(run,"PREPARED" if args.prepare else "ARMED" if number else "DRILL_READY")
         sleep(.45)
     report(run,"DISARMED")
 

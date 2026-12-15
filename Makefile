@@ -65,13 +65,13 @@ vpath sc_%.c $(wildcard src/qnx/*/) tests/integration
 .PHONY: native prepare-h2 test-h2 dashboard web-build web-install
 native: $(addprefix $(NATIVE)/sc-,$(PROGRAMS)) $(NATIVE)/sc-fusion
 
-FUSION := src/qnx/fusion/sc_fusion_main.c src/core/sc_fusion.c src/core/sc_prediction.c src/core/sc_context.c src/core/sc_motion.c
+FUSION := src/qnx/fusion/sc_fusion_main.c src/core/sc_fusion.c src/core/sc_prediction.c src/core/sc_context.c src/core/sc_motion.c $(CORE)
 
 $(NATIVE)/sc-fusion: $(FUSION) src/core/sc_motion.h src/core/sc_prediction.h src/core/sc_context.h $(NATIVE_HEADERS) Makefile
 	@mkdir -p $(@D)
 	$(QCC) $(NATIVE_FLAGS) $(FUSION) -lm -o $@
 
-build/host/sc-fusion: $(FUSION) src/core/sc_motion.h src/core/sc_prediction.h src/core/sc_context.h src/core/sc_fusion.h Makefile
+build/host/sc-fusion: $(FUSION) src/core/sc_pair.h $(HEADERS) src/core/sc_motion.h src/core/sc_prediction.h src/core/sc_context.h src/core/sc_fusion.h Makefile
 	@mkdir -p $(@D)
 	$(HOST_CC) $(WARN) $(FUSION) -lm -o $@
 
@@ -108,8 +108,9 @@ web-install:
 	.venv/bin/pip install -r host/api/requirements.txt
 	npm --prefix web ci --ignore-scripts
 
-web-build:
+web-build: build/host/sc-fusion
 	npm --prefix web run build
+	python3 -m host.vision.rehearsal > web/dist/lesson-host.json
 	python3 tools/build/narration.py
 	python3 tools/build/voiceover.py
 

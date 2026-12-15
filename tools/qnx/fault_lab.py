@@ -64,12 +64,12 @@ def isolated(camera):
                     proc.terminate()
 
 
-def track(stream, ready, stop):
+def track(stream, ready, stop, session=1):
     # Keep observing during operator IPC. Only the requested injection should
     # stop acquisition, even when process creation in TCG takes several frames.
     for seq in range(1, 601):
         hand = {"track": 1, "points": [[100,240]]*21}
-        obs = Observation(1, seq, seq*50, seq, seq*50, [hand], mode=2, mouse=0,
+        obs = Observation(session, seq, seq*50, seq, seq*50, [hand], mode=2, mouse=0,
                           photo=-1, tracked=True, context=(0,0,-1,0,-1))
         row = json.loads(stream.run(obs.encode().decode().strip()))
         require(row["state"] == "SUPERVISED" and row["vision"] == "HAND TRACKED",
@@ -88,7 +88,7 @@ def lose_camera(g, board, ssh, case):
             require(proc.stdout.readline() == b"READY\n", "Guard did not connect")
             ready, stop = Event(), Event()
             with ThreadPoolExecutor(max_workers=1) as pool:
-                producer = pool.submit(track, Guest(proc), ready, stop)
+                producer = pool.submit(track, Guest(proc), ready, stop, g.session)
                 try:
                     require(ready.wait(8), "Guard not ready")
                     g.status("RESET", b="READY", vision="TRACKED")
@@ -104,7 +104,10 @@ def lose_camera(g, board, ssh, case):
                     capture = count+i
                     hand = {"track":2, "points":[[x,240]]*21}
                     mouse = (3 if feed == 2 else 1, capture, 10) if feed else (0,0,-1)
-                    obs = Observation(1,capture,capture*50,capture,capture*50,[hand],mode=2,
+                    pair = [hand]
+                    if feed:
+                        pair.insert(0, {"track":1, "points":[[100,160]]*21})
+                    obs = Observation(g.session,capture,capture*50,capture,capture*50,pair,mode=2,
                                       mouse=0,photo=-1,tracked=True,context=(*mouse,0,-1),
                                       extension=(55,1,feed))
                     return json.loads(stream.run(obs.encode().decode().strip()))

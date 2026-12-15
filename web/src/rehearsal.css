@@ -1,0 +1,66 @@
+.lesson-links,.lesson-title,.lesson-toolbar,.lesson-toolbar div,.lesson-toolbar b,.lesson-caption,.lesson-buttons,.lesson-beats {
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap
+}
+.lesson-links {flex-shrink:0}
+.lesson-title,.lesson-toolbar,.lesson-beats {justify-content:space-between}
+.lesson-title {margin:20px 0 16px}
+.lesson p,.lesson-caption,.lesson-values {font-size:13px;color:#b7c7d2;line-height:1.5}
+.lesson-title p {margin-top:4px}
+.lesson-options {display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin-bottom:14px}
+.lesson-options button,.lesson-view,.lesson-side section,.lesson-help {
+  background:#121d25;border:1px solid #30404a;border-radius:12px;overflow:hidden;min-width:0
+}
+.lesson-options button {justify-content:flex-start;text-align:left;padding:14px 16px;gap:12px}
+.lesson-options span {color:#94a8b7;font:12px monospace}
+.lesson-options button[aria-pressed=true] {border-color:#4dd6af;background:#163930}
+.lesson-options button[aria-pressed=true] span {color:var(--mint)}
+.lesson-grid {display:grid;grid-template-columns:minmax(0,2.2fr) minmax(310px,1fr);gap:14px}
+.lesson-view {display:flex;flex-direction:column}
+.lesson-toolbar,.lesson-caption,.lesson-controls,.lesson-help {padding:12px 18px}
+.lesson-toolbar {font-size:12px;padding-block:10px}
+.lesson-toolbar b {color:var(--mint)}
+.lesson-toolbar div {gap:2px;flex-wrap:nowrap}
+.lesson-toolbar button,.lesson-buttons button,.lesson-buttons select {padding:7px 10px;border-radius:6px}
+.lesson-toolbar button[aria-pressed=true],.lesson-buttons button,.lesson-buttons select {background:#253441}
+.lesson canvas {display:block;width:100%;height:clamp(300px,42vh,490px);flex:auto;cursor:grab;touch-action:none}
+.lesson canvas:active {cursor:grabbing}
+.lesson-caption {background:#101a21;border-bottom:1px solid var(--line);padding-block:7px;font-size:12px;gap:6px 18px}
+.lesson-caption span:last-child,.lesson-buttons select {margin-left:auto}
+.lesson-buttons {gap:6px;font-size:13px;font-variant-numeric:tabular-nums}
+.lesson-buttons button.lesson-play {background:var(--mint);color:#082e28;min-width:86px}
+.lesson-buttons button.lesson-play:hover {background:#87f8d9;color:#062922}
+.lesson-buttons label {display:flex;align-items:center;gap:4px;cursor:pointer}
+.lesson-buttons em {font-style:normal;font-weight:400;color:var(--dim)}
+.lesson-buttons b {margin-left:6px}
+.lesson input {accent-color:var(--mint)}
+.lesson input[type=range] {width:100%;margin:12px 0 6px}
+.lesson-beats button {font-size:12px;padding:4px 0}
+.lesson-side {display:flex;flex-direction:column;gap:12px;min-width:0}
+.lesson-side section {flex:1;padding:18px}
+.lesson-side h2 {font-size:20px;margin:6px 0 10px;line-height:1.2;letter-spacing:-.45px}
+.lesson-side small,.lesson-motion {color:#95aeba;letter-spacing:1px;font-size:11px;font-weight:650}
+.lesson-instruction {display:grid;grid-template-columns:43px 1fr;padding-top:10px;border-top:1px solid #2a3943;margin-top:10px}
+.lesson-side section.lesson-lock {border-color:#cf6b5b;background:#271e21}
+.lesson-values {display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px 6px;margin:16px 0;font-size:12px}
+.lesson-values b {display:block;font-size:14px;font-variant-numeric:tabular-nums}
+.lesson-values b:not(.red,.mint) {color:white}
+.lesson p.lesson-motion {line-height:1.5;font-size:11px}
+.lesson-help {margin:14px 0 28px}
+.lesson-help summary {cursor:pointer;font-weight:600}
+.lesson-help p {margin-top:10px;max-width:90ch}
+@media(max-width:950px) {
+  .lesson-grid {grid-template-columns:1fr}
+  .lesson-side {display:grid;grid-template-columns:1fr 1fr}
+  .lesson-options button {padding:10px;font-size:13px}
+  .lesson canvas {height:clamp(240px,57vw,425px)}
+}
+@media(max-width:620px) {
+  .lesson-options {grid-template-columns:1fr 1fr;gap:5px}
+  .lesson-side {display:flex}
+  .lesson-toolbar,.lesson-controls,.lesson-caption {padding:9px}
+  .lesson-toolbar button,.lesson-buttons button,.lesson-buttons select {padding:6px}
+  .lesson-buttons label {margin-left:auto}
+  .lesson-beats {gap:5px}
+  .lesson-beats button {font-size:11px}
+  .lesson-links {flex-wrap:wrap}
+}

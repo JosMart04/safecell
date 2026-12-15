@@ -58,7 +58,7 @@ void sc_motion(motion_t *m, const observation_t *o, char *out, size_t size)
 int sc_reach(reach_t *h, const observation_t *o, prediction_t p, context_input_t i)
 {
     bool valid = o->feed && i.motion && i.gap >= 0 && i.gap < 200 &&
-                 o->now-o->captured < 200-i.gap && p.eta > 0 && o->hands == 1 &&
+                 o->now-o->captured < 200-i.gap && p.eta > 0 && p.track > 0 && o->hands >= 1 &&
                  (o->feed == 2 || i.motion == 1);
     int pattern = valid && h->session == o->session && h->track == p.track &&
         o->capture > h->capture && o->captured > h->last && o->captured-h->last < 250 &&

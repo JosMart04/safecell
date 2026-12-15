@@ -73,7 +73,8 @@ def run(dashboard, device=None, manual=False, supervised=False):
                             from host.api.lab import FaultLab
                             guard = Supervised(
                                 [*ssh, f"cd {REMOTE} && on -T sc_guard_t -p 12 ./sc-fusion --guard"],
-                                [*ssh, f"cd {REMOTE} && on -T sc_operator_t ./sc-ctl"], lab=FaultLab())
+                                [*ssh, f"cd {REMOTE} && on -T sc_operator_t ./sc-ctl"], lab=FaultLab(),
+                                relink=[*ssh, f"cd {REMOTE} && sh session.sh relink"])
                         serve([*ssh, f"cd {REMOTE} && sh session.sh {scenario}"],
                               [*ssh, f"cd {REMOTE} && on -T sc_netcam_t -p 12 ./sc-fusion"],
                               board=board, guard=guard)

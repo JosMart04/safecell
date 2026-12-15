@@ -7,6 +7,7 @@
 #include "sc_fusion.h"
 #include "sc_prediction.h"
 #include "sc_motion.h"
+#include "sc_pair.h"
 #ifdef __QNXNTO__
 #include "sc_ipc.h"
 
@@ -78,8 +79,34 @@ static int parse(char *line, observation_t *o, context_input_t *aux, bool *paire
            (!*paired || (o->mode == CAMERA && sc_context_valid(*aux)));
 }
 
+/* Synthetic lesson clock. This process has no supervisor connection. */
+static void lesson_frame(pair_t *pair, const observation_t *o, const fusion_result_t *r,
+                         int pattern, char *out, size_t capacity)
+{
+    uint64_t now = (uint64_t)o->now+1;
+    if (o->seq == 1) pair_init(pair,300);
+    pair_step(pair,(sc_event_t){SC_EV_SAMPLE,1,o->seq,0},now,now);
+    sc_event_type_t event = SC_EV_TICK;
+    if (r->distance == 0) event = SC_EV_ZONE_ENTRY;
+    else if (r->distance < 0 || o->quality != VISIBLE) event = SC_EV_VISION_LOST;
+    else if (pattern && o->intervention)
+        event = pattern == 1 ? SC_EV_PAUSED_REACH : SC_EV_REVERSAL_REACH;
+    else if (r->distance > sc_band(o)) {
+        if (o->now == 500 && pair->b.state == SC_LOCKED) event = SC_EV_RESET;
+        if (o->now == 1000 && pair->b.state == SC_READY) event = SC_EV_START;
+    }
+    pair_step(pair,(sc_event_t){.type=event},now,0);
+    snprintf(out,capacity,",\"lesson\":{\"a\":\"%s\",\"b\":\"%s\",\"permit\":%d,"
+             "\"event\":\"%s\",\"first\":\"%s\"}",sc_state_name(pair->a.state),
+             sc_state_name(pair->b.state),pair->b.state==SC_RUNNING,sc_event_name(event),
+             sc_reason_name(pair->b.first_cause));
+}
+
 int main(int argc, char **argv)
 {
+    bool lesson = argc == 2 && !strcmp(argv[1],"--lesson");
+    pair_t exercise;
+    pair_init(&exercise,300);
     fusion_t f = {0};
     motion_t motion = {0};
     reach_t reach = {0};
@@ -94,10 +121,10 @@ int main(int argc, char **argv)
         previous = now_ms();
         puts("READY");
         fflush(stdout);
-    } else if (argc != 1) return 2;
+    } else if (argc != 1 && !lesson) return 2;
 #else
     (void)argv;
-    if (argc != 1) return 2;
+    if (argc != 1 && !lesson) return 2;
 #endif
     char line[1024];
     while (fgets(line, sizeof line, stdin)) {
@@ -112,7 +139,7 @@ int main(int argc, char **argv)
             int ch;
             while ((ch = getchar()) != '\n' && ch != EOF) {}
             puts("{\"error\":\"LENGTH\"}");
-        } else if (!parse(line, &o, &aux, &paired) || !sc_fuse(&f, &o, &r)) {
+        } else if (!parse(line, &o, &aux, &paired) || (lesson && !o.band) || !sc_fuse(&f, &o, &r)) {
             puts("{\"error\":\"INVALID\"}");
         } else {
             uint32_t stream = 0;
@@ -124,7 +151,7 @@ int main(int argc, char **argv)
                                 o.band,o.intervention,pattern==1?"PAUSED_REACH":pattern==2?"REVERSAL_REACH":"NONE");
 #ifdef __QNXNTO__
             if (coid != -1) {
-                if (o.mode != CAMERA || o.session != 1 || o.capture <= last ||
+                if (o.mode != CAMERA || o.capture <= last ||
                     report(coid, &o, &r, previous, &stream, pattern)) return 3;
                 previous = now_ms();
                 r.state = "SUPERVISED";
@@ -140,13 +167,17 @@ int main(int argc, char **argv)
                          "\"reason\":\"%s\",\"track\":%d,\"gap_ms\":%d,\"eta_ms\":%s,\"ray\":%s}",
                          stream,p.trend,p.reason,p.track,p.gap,eta,ray);
             }
-            char detail[220]="";
+            char detail[380]="";
             if (paired) {
                 context_result_t c = sc_context(&context, &o, &r, p, aux);
                 snprintf(detail,sizeof detail,",\"context\":{\"activity\":\"%s\",\"views\":\"%s\","
                          "\"dwell_ms\":%d,\"view_gap_ms\":%d,\"mouse_gap_ms\":%d,\"peer\":%d}",
                          c.activity,c.views,c.dwell,aux.skew,aux.gap,aux.view);
             } else context = (context_history_t){0};
+            if (lesson) {
+                size_t length = strlen(detail);
+                lesson_frame(&exercise,&o,&r,pattern,detail+length,sizeof detail-length);
+            }
             char position[24]="null", distance[24]="null";
             if (r.position_known) snprintf(position,sizeof position,"%d",r.position_um);
             if (r.distance >= 0) snprintf(distance,sizeof distance,"%d",r.distance);

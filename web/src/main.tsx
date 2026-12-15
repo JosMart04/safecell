@@ -1,3 +1,4 @@
+import {Rehearsal} from "./Rehearsal"
 import {ResponsePanel} from "./Response"
 import {useEffect, useState} from "react"
 import {createRoot} from "react-dom/client"
@@ -257,7 +258,7 @@ const ledes=[
 function App() {
   const frame=useTelemetry()
   const supervised=frame?.profile==="SUPERVISED"
-  const [page,setPage]=useState(5)
+  const [page,setPage]=useState(location.hash==="#rehearsal"?7:5)
   const [compare,setCompare]=useState(false)
   const [bench,setBench]=useState(location.hash==="#bench")
   const [showReplay,setShowReplay]=useState(false)
@@ -268,7 +269,9 @@ function App() {
   const r=frame?.current??null
   const incidents=frame?.incidents??[]
   const recovered=incidents.find(i=>i.recovered)
-  function nav(p:number) {setPage(p);setItem(null);setError("");window.scrollTo(0,0)}
+  function nav(p:number) {
+    if(p===7||page===7)history.replaceState(null,"",p===7?"#rehearsal":location.pathname)
+    setPage(p);setItem(null);setError("");window.scrollTo(0,0)}
   async function open(incident:Incident) {
     try {
       const res=await fetch("/api/v1/incidents/"+incident.id)
@@ -289,12 +292,14 @@ function App() {
       <button className="aid-button" onClick={()=>nav(6)}><HeartPulse/>First aid</button>
     </div></header>
     <main className="wrap">
-      {supervised&&frame&&<ResponsePanel frame={frame} guide={()=>nav(6)} reading={page===6}/> }
+      {supervised&&frame&&(page!==7 || ["CHECK","HELP","NO_REPLY"].includes(frame.current?.response??""))&&<ResponsePanel frame={frame} guide={()=>nav(6)} reading={page===6 || page===7}/> }
+      {page===7 && <Rehearsal back={()=>nav(5)}/>}
       {page===5 && supervised && <div className="title supervised-title"><div>
         <h1>Workcell <span className="tag"><FlaskConical/>Supervised</span></h1>
         <div className="meta">QNX OS 8.0 <i/> ESP32 simulator <i/> No physical outputs</div>
         <p className="lede">The first camera supervises. The second view and example clip are advisory. A calibrated fixed mouse can support predictive stops.</p>
-      </div><button className="secondary" onClick={()=>nav(2)}>Incidents <ArrowRight/></button></div>}
+      </div><div className="lesson-links"><button className="primary" onClick={()=>nav(7)}><SquareStack/>3D rehearsal</button>
+        <button className="secondary" onClick={()=>nav(2)}>Incidents <ArrowRight/></button></div></div>}
       {page===5 && !supervised && <div className="title"><div><h1>Workcell <span className="tag"><FlaskConical/>{bench&&available?"Bench":"Simulation"}</span></h1>
         <div className="meta">QNX OS 8.0 <i/> {bench&&available?"Advisory":"Replay"} <i/> No physical outputs</div>
         <p className="lede">{bench&&available
@@ -304,6 +309,7 @@ function App() {
           <button aria-pressed={!bench} onClick={()=>{history.replaceState(null,"","/");setBench(false)}}><FlaskConical/>Simulation</button>
           <button aria-pressed={bench} onClick={()=>{history.replaceState(null,"","/#bench");setBench(true)}}><Radio/>Sensor bench</button>
         </div>:<button className="secondary" onClick={()=>nav(0)}>Session monitor <ArrowRight/></button>}</div>}
+      {page===5 && !supervised && <button className="primary" onClick={()=>nav(7)}><SquareStack/>3D rehearsal</button>}
       {page===5 && !supervised && !(bench&&available) && <Guide go={target=>{
         if(target==="bench"){history.replaceState(null,"","/#bench");setBench(true);window.scrollTo(0,0)}
         else if(target==="table")document.querySelector(".perspective")?.scrollIntoView({behavior:"smooth",block:"center"})
