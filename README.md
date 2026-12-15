@@ -8,6 +8,10 @@ SafeCell is a workshop training demonstrator for the QNX Global Hackathon 2026, 
 
 **Supervised camera demo** lets you trigger an incident with your hand. OpenCV finds hand landmarks on the host. QNX OS 8.0 checks the projected red zone, withdraws the permit on entry and records the first cause. An independent ESP32 simulator reports its own output over a virtual serial link. You can also [verify the entire path with recorded images](#verify-without-a-camera).
 
+![SafeCell warns, stops and asks about injuries](docs/media/warn-cross-stop.gif)
+
+*A real hand enters the yellow band and gets a warning. Crossing red makes QNX withdraw the permit and open the injury check. The box is an inert prop.*
+
 ## What you can see
 
 | Stage | What happens | Who decides | Where to look |
@@ -17,6 +21,13 @@ SafeCell is a workshop training demonstrator for the QNX Global Hackathon 2026, 
 | **3 · Respond** | A full screen asks **Are you injured?** for ten seconds. The answers are I'm OK, Yes, or silence. First aid steps play with pictures. One private contact can be called. | QNX monotonic deadline | Response screen, First aid |
 | **4 · Recover** | Nothing restarts alone. A person closes the check, shows a hand outside both bands, then selects Reset and Start. | Operator commands checked by QNX | Workcell |
 | **5 · Explain** | Every lock keeps its first cause, the matched hand landmarks, the QNX trigger and the controller reply. No camera image is stored. | Read-only QNX recorder | Incidents, Mission Control |
+
+| | |
+| --- | --- |
+| ![Predictive stop before entry](docs/media/paused-reach.gif)<br>Prevention: the workpiece stops but the hand keeps reaching. QNX locks before the red zone. Simulated camera and mouse input. | ![QNX injury check](docs/media/injury-check.png)<br>After a crossing, QNX asks "Are you injured?" and keeps the ten-second deadline. The browser only displays it. |
+| ![Animated first aid guide](docs/media/first-aid-guide.gif)<br>If nobody answers, the spoken guide shows one picture per first aid sentence, with linked sources. Contact simulated, shown at 3x. | ![Incident evidence](docs/media/incident-evidence.png)<br>Every lock can be replayed: first cause, hand landmarks, QNX trigger and controller reply. Numbers only, no camera image. |
+
+The simulated hand in these images comes from the OpenCV Zoo sample (Apache-2.0). See the [notices](THIRD_PARTY_NOTICES.md).
 
 The whole tour runs in simulation. The USB indicator bench has its own [hardware handoff](docs/hardware-handoff.md) and is demonstrated separately. No physical result is claimed here.
 
@@ -50,6 +61,10 @@ If the simulated controller link is lost, the output stays off and the dashboard
 **H5.1 · Motion and view comparison** adds a [six-scene QNX advisory replay](docs/showcase.md#motion-and-view-comparison). In Workcell, choose **Compare hand & workpiece motion**. Watch the same reach alongside forward travel, a pause and a reversal. Two connected cameras can compare projected zone classifications. Only the primary camera can withdraw the simulated permit.
 
 **H5.2 · QNX Mission Control and Fault lab** exposes native IPC counters, last-seen client IDs and priorities, decision events, and independent controller feedback. With cameras off, select **Fault lab → Run all** to run [twelve isolated experiments](docs/showcase.md#fault-lab). The tests boot disposable QNX guests with separate simulated controllers. No camera or USB device is required.
+
+![Twelve isolated experiments](docs/media/fault-lab.gif)
+
+*Fault lab breaks SafeCell twelve ways in disposable QNX guests: frozen data, cut serial link, paused VM and more. Sped up.*
 
 **H3 · Hand awareness and sensor fusion** runs two OpenCV hand models locally. A separate QNX process measures projected separation and reconstructs workpiece motion from simulated mouse and photoelectric inputs. The [workcell guide](docs/workcell.md) distinguishes the video feed, supervised side-view replay and the independent first aid training guide.
 
