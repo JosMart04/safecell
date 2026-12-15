@@ -228,4 +228,6 @@ test-media-browser:
 	mkdir -p build/media-check
 	web/node_modules/.bin/esbuild web/tests/incident.tsx --resolve-extensions=.ts,.tsx,.js,.json --bundle --jsx=automatic --outfile=build/media-check/test.js
 	cp web/tests/incident.html build/media-check/index.html
+	web/node_modules/.bin/esbuild web/tests/overlay.tsx --resolve-extensions=.ts,.tsx,.js,.json --bundle --jsx=automatic --outfile=build/media-check/overlay.js
+	cp web/tests/overlay.html build/media-check/overlay.html
 	python3 -m http.server 8196 --bind 127.0.0.1 --directory build/media-check

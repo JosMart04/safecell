@@ -1,6 +1,6 @@
 # SafeCell implementation handoff
 
-**Start here.** The next UI task is an accessible, paced emergency overlay. Preserve the QNX decision path and its incident identity. Keep project text, code, tests, commits and demo assets in English. This project is an inert training demonstrator. It does not detect injury, deliver medical care or control a cutting machine.
+**Start here.** The response screen described below is implemented. Preserve the QNX decision path and its incident identity. Keep project text, code, tests, commits and demo assets in English. This project is an inert training demonstrator. It does not detect injury, deliver medical care or control a cutting machine.
 
 ## Recovery update · Read before taking over
 
@@ -39,7 +39,9 @@ Use [the laptop dashboard](http://127.0.0.1:8098/) and Chrome on the Galaxy at `
 | Supervisor | [sc_supervisor.c](../src/qnx/supervisor/sc_supervisor.c) | A confirmed entry from RUNNING latches LOCKED and CHECK. The monotonic deadline belongs to QNX. Its native pulse or incoming work can expire it. A predictive stop, READY crossing or lost tracking does not imply an injury. |
 | Observation | [server.py](../host/api/server.py), [supervised.py](../host/api/supervised.py) | `/api/v1/telemetry` and `/api/v1/status` carry the current snapshot, history, camera attribution and phone state. Use the event stream for UI. Never send a request simply because a timer animation reached zero. |
 | Call | [private_call.py](../tools/windows/private_call.py) | Launches outside QNX. Uses baseline, run, session, workcell origin, actual response transition, freshness, one local claim and a paired USB identity. The explicit private call route uses a dedicated manual incident ID. No browser component receives a phone number. |
-| Response | [Response.tsx](../web/src/Response.tsx) | Keep one mounted response panel near the top of [main.tsx](../web/src/main.tsx). Keep the existing action handlers, headers, generations, consent branches and status reporting. Retain the independent manual [first aid view](../web/src/Assistance.tsx). |
+| Response | [Response.tsx](../web/src/Response.tsx), [EmergencyOverlay.tsx](../web/src/EmergencyOverlay.tsx) | The panel owns the incident key, the actions and the single audio element. The overlay only presents them. Keep one mounted response panel near the top of [main.tsx](../web/src/main.tsx). Keep the existing action handlers, headers, generations, consent branches and status reporting. Retain the independent manual [first aid view](../web/src/Assistance.tsx). |
+| Pictures | [narration.ts](../web/src/narration.ts), [ResponseScene.tsx](../web/src/ResponseScene.tsx) | One drawn picture per reviewed sentence. The position comes from the audible clock of the existing player. Without sound the pictures advance at reading pace. If guide.json changes, update the picture list. The browser check fails on a mismatch. |
+| Device controls | [deviceControls.ts](../web/src/deviceControls.ts) | The camera owner publishes its preview, recording, clip and torch controls. The modal repeats them because the page behind it is inert. No track is reopened. |
 | Narration | [useResponseVoice.ts](../web/src/useResponseVoice.ts) | Pass the stable incident key, manual reading flag and phone flag. Mount its audio ref once. Use index, state, active, toggle and select. The hook handles one narration per origin with Web Locks, local fallback, cleanup and a four-second pause. The states are idle, playing, pause, elsewhere, blocked and done. |
 | Content | [guide.json](../web/src/guide.json), [assistance.ts](../web/src/assistance.ts) | Render title, text and linked references for the current topic. Sequence is safety, bleeding, part, support. Conditional guidance is not a diagnosis. Reuse reviewed text. Keep private studio assets outside Git. |
 | Camera effects | [responseEffects.ts](../web/src/responseEffects.ts), [IncidentMedia.tsx](../web/src/IncidentMedia.tsx) | A single response key combines the run and QNX response ID. Valid only on connected, supervised, simulated, locked, permit-zero snapshots in CHECK, HELP or NO_REPLY outside Fault lab. A phase change within that key must never restart recording, guidance or torch. The same preview remains mounted during navigation. |
@@ -54,6 +56,12 @@ Use [the laptop dashboard](http://127.0.0.1:8098/) and Chrome on the Galaxy at `
 - Keep `Preview` and the local video track alive when showing the overlay. Do not reopen the camera. Surface recording activity and a stop action. Allow review or a shortcut back to the clip, with no automatic upload. If a device cannot record or light its torch, keep voice, private call state and cancellation available.
 - Ignore screenshots that show the old one-hour limit, the old Windows popup, immediate dialing on crossing or D26 as a relay output. None describes the current automatic demonstration.
 
+### Response screen
+
+The screen opens on an open QNX response and uses the native modal dialog. Yellow asks, green guides and dark reports the state. The countdown shows guest time only. Focus starts on the question, and the answers accept a click 0.45 s after opening, so a key or click already in progress cannot answer the check. Escape and Minimize return to the compact card with every control. A minimized incident stays minimized, and the next one opens again. The First aid page and the 3D rehearsal keep the compact card.
+
+The track at the bottom repeats the incident row, the permit, the response event with its trigger and the adapter status. It never infers an answer or a dispatch. If telemetry drops, the screen keeps the first aid steps and the voice, marks the status unknown and disables the actions. It closes when QNX reports a closed check or another run.
+
 ### Timing and privacy limits
 
 The local recorder uses the existing video track alone, targets 650 kbit/s and stops on closure, manual cancellation, loss of telemetry, camera end or the eight-second timer. The browser may defer timers in the background. A four-MiB chunk budget rejects oversized recordings. The single unsaved clip blocks further captures until discarded. No microphone, pre-roll, server archive or automatic file download. Each filename contains the run, response ID and device role. The same ID permits correlation, not frame-level synchronization.
@@ -67,7 +75,8 @@ The phone requests the torch on the existing rear track during an open response 
 make test-web
 make test-h4-host
 make test-media-browser
-# Visit http://127.0.0.1:8196/ until DONE, then stop the test server with Ctrl+C.
+# Visit http://127.0.0.1:8196/ and http://127.0.0.1:8196/overlay.html until DONE.
+# The second page also shows every picture. Stop the test server with Ctrl+C.
 ```
 
 For a QNX regression use a separate clean launch with real calls disabled. Close the existing session first. Do not aim automated workcell frames at a real adapter.
@@ -87,6 +96,8 @@ Return to a normal supervised launch after the tests. In Windows use `adb -d get
 |---|---|
 | 40 Python integration tests and two local guide tests passed | Includes simulated USB replacement, an elapsed time greater than one hour, temporary telemetry failure and duplicate handling. The long duration uses a controlled clock. |
 | Ten browser assertions passed | Two simultaneous synthetic video streams, independent browser recording and decoding, two React response panels, mocked speech completion and mocked torch constraints. No physical camera was used. |
+| 28 response screen assertions passed | Mock QNX frames in Edge. Deadline, focus, Escape, lost link, minimized state, request headers and one picture per sentence. No request leaves the page. |
+| Response screen observed against the QNX guest | The automatic suite ran with file-fed camera frames and a simulated phone while a separate browser read the screen. The displayed sequence ended in NO_REPLY on TIMER_PULSE at +10.0 s. No real call was enabled. |
 | Supervised QNX automatic suite passed | Unlabelled client rejection, cancellation, early HELP, unanswered CHECK, stop and disarm. Simulated phone and controller. |
 | Windows companion started with the paired Galaxy | Local status AUTO_READY with no hourly timeout and USB mapping present. The running log also showed AUTO_READY → USB_WAIT → AUTO_READY without restarting. Previous attended tests verified ringing after the deadline and continuous voice. No new real call was made during this revision. |
 | Host controller suite and four serial tests passed | Pseudo-terminal only. The optional indicator profile compiled for ESP32. |
@@ -94,4 +105,4 @@ Return to a normal supervised launch after the tests. In Windows use `adb -d get
 
 ## Suggested next task
 
-Build the overlay in the response presentation layer. Begin with the synthetic browser check and a mock Frame fixture for each state. Keep the existing phone contract and QNX code untouched. Demonstrate cancellation first, then a simulated timeout with narration and recording enabled. Review the [prevention evidence](prevention-traceability.md), [response drill](response-drill.md) and [bench boundary](hardware-handoff.md) before editing assertions in the video. Do not release private logs, contact settings, generated studio audio, SDK content or unreviewed footage.
+Check the response screen on the Galaxy in Chrome and listen to the narration on the target laptop. Demonstrate cancellation first, then a simulated timeout with narration and recording enabled. Keep the existing phone contract and QNX code untouched. Review the [prevention evidence](prevention-traceability.md), [response drill](response-drill.md) and [bench boundary](hardware-handoff.md) before editing assertions in the video. Do not release private logs, contact settings, generated studio audio, SDK content or unreviewed footage.

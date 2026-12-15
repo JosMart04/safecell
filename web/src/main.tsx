@@ -17,6 +17,7 @@ import {Mission, FaultLab} from "./Mission"
 import {clock, count, useTelemetry, type Detail, type Frame, type Incident, type Point, type Row} from "./data"
 import "./style.css"
 import "./workcell.css"
+import "./emergency.css"
 
 const tabs = [
   ["Session", LayoutDashboard], ["Fault lab", FlaskConical], ["Incidents", History],

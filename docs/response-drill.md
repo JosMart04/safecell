@@ -20,6 +20,12 @@ A bounded state machine inside [the supervisor](../src/qnx/supervisor/sc_supervi
 
 After HELP or NO_REPLY choose **Close check**, restore a tracked hand outside both bands and issue **Reset** then **Start**. Closing the check does not end an existing phone call. A restart creates a new exercise. Incident evidence is bounded in memory, so export it before restarting. The exercise does not monitor the microphone or diagnose an injury. Manual **First aid** is available independently. Practice scripts reference [Peru MINSA and SAMU](https://www.gob.pe/1013-solicitar-atencion-medida-en-caso-de-emergencia.samu) and the [topic sources](../web/src/assistance.ts). For a real emergency in Lima, contact SAMU at 106 immediately. Do not wait for this exercise or use an emergency number to test it.
 
+## Response screen
+
+An open response covers the dashboard with one full screen. The left side asks **Are you injured?**, shows the seconds left on the QNX deadline and offers **I'm OK** and the help button. After HELP or NO_REPLY it reports the contact status. The right side draws each first aid sentence as it is read aloud. **Pause**, **Replay step**, **Skip** and the four topics work without a microphone. The bottom track repeats the cause, the permit, the response event and the contact status from QNX and the adapter.
+
+**Minimize** or Escape returns to the dashboard and sends nothing. The check stays open and QNX still owns the deadline. The camera, the recording and the torch keep running behind the screen, with their stop controls repeated on it. The pictures illustrate the reviewed text. They are not a diagnosis and do not replace the SAMU dispatcher.
+
 ## Automatic exercise
 
 For attended demos, complete the private settings below and connect exactly one authorized Android USB phone. Run `python tools/windows/private_call.py --pair` once in Windows from the repository root. Pairing stores only a local SHA-256 fingerprint under the ignored `local/` directory. This is an opt-in convenience on a trusted development PC, not device authentication. Do not pair public or emergency numbers. The first consenting mobile in the local list is selected on launch. Carrier charges can apply.

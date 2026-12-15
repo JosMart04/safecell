@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from "react"
 import {captureClip,hasTorch,responseKey,setTorch,TORCH_MS} from "./responseEffects"
+import {usePublished} from "./deviceControls"
 import type {Frame} from "./data"
 
 function Light({track,incident}:{track:MediaStreamTrack,incident:string}){
@@ -31,11 +32,13 @@ function Light({track,incident}:{track:MediaStreamTrack,incident:string}){
       if(wanted)queue.current=queue.current.then(async()=>{try{await setTorch(track,false)}catch{/* Track closed. */}})
     }
   },[supported,track,wanted])
-  if(!supported)return <small>Torch unavailable · Use ambient light.</small>
-  return <button className="secondary" aria-pressed={wanted} onClick={()=>{
+  function flip(){
     if(incident)skip(wanted?incident:"")
     choose(!wanted && !incident)
-  }}>{status} · {wanted?"Switch off":"Switch on"}</button>
+  }
+  usePublished(supported?{kind:"torch",label:status,on:wanted,act:flip}:null)
+  if(!supported)return <small>Torch unavailable · Use ambient light.</small>
+  return <button className="secondary" aria-pressed={wanted} onClick={flip}>{status} · {wanted?"Switch off":"Switch on"}</button>
 }
 
 /** One recorder on the device that owns the track. Never upload a clip. */
@@ -73,6 +76,9 @@ export function IncidentMedia({frame,stream,phone}:{frame:Frame,stream:MediaStre
     }catch{notify(true)}
     return ()=>stop.current?.()
   },[key,track,enabled,phone,clip])
+  usePublished(track && stream?{kind:"camera",label:"Camera open",stream}:null)
+  usePublished(recording?{kind:"recording",label:"Recording",act:()=>stop.current?.()}:null)
+  usePublished(clip?{kind:"clip",label:"Clip ready"}:null)
   if(!track && !clip && !error && !recording)return null
   return <div className="incident-media">
     {phone && track && <Light key={track.id} track={track} incident={key}/>}
