@@ -2,11 +2,23 @@
 
 **What happens when a sensor process is alive, but its data is dead?**
 
-[Try the supervised camera](#supervised-camera-demonstration) · [Open the QNX console](#native-qnx-console) · [Run the replay](#run-the-qnx-demo) · [Inspect the evidence](docs/qnx-evidence.md) · [MIT license](LICENSE)
+[See the flows](#what-you-can-see) · [Try the supervised camera](#supervised-camera-demonstration) · [Open the QNX console](#native-qnx-console) · [Run the replay](#run-the-qnx-demo) · [Inspect the evidence](docs/qnx-evidence.md) · [MIT license](LICENSE)
 
-SafeCell is a workshop training demonstrator for the QNX Global Hackathon 2026, Robotics & Medical. An instructor can replay a failed acquisition, see exactly when permission was withdrawn, and show why recovery requires two deliberate actions.
+SafeCell is a workshop training demonstrator for the QNX Global Hackathon 2026, Robotics & Medical. It follows one exercise through three stages. It warns before a hand reaches a virtual hazard, withdraws permission when the hand crosses it, and guides the people nearby afterwards. QNX OS 8.0 owns every decision. An instructor can replay each one, see exactly when permission was withdrawn, and show why recovery requires two deliberate actions.
 
 **Supervised camera demo** lets you trigger an incident with your hand. OpenCV finds hand landmarks on the host. QNX OS 8.0 checks the projected red zone, withdraws the permit on entry and records the first cause. An independent ESP32 simulator reports its own output over a virtual serial link. You can also [verify the entire path with recorded images](#verify-without-a-camera).
+
+## What you can see
+
+| Stage | What happens | Who decides | Where to look |
+| --- | --- | --- | --- |
+| **1 · Prevent** | A yellow band warns while the permit stays on. Two experimental patterns, a paused or reversing workpiece while the hand keeps reaching, can stop the exercise before entry. | `sc-fusion` in QNX | Workcell, 3D rehearsal, motion comparison |
+| **2 · Detect and stop** | A hand enters the red zone. Policy B locks, the permit drops to 0 and the controller reports its own output off. Stale or lost data has the same result. | `sc-supervisor` in QNX | Workcell, Session, Fault lab |
+| **3 · Respond** | A full screen asks **Are you injured?** for ten seconds. The answers are I'm OK, Yes, or silence. First aid steps play with pictures. One private contact can be called. | QNX monotonic deadline | Response screen, First aid |
+| **4 · Recover** | Nothing restarts alone. A person closes the check, shows a hand outside both bands, then selects Reset and Start. | Operator commands checked by QNX | Workcell |
+| **5 · Explain** | Every lock keeps its first cause, the matched hand landmarks, the QNX trigger and the controller reply. No camera image is stored. | Read-only QNX recorder | Incidents, Mission Control |
+
+The whole tour runs in simulation. The USB indicator bench has its own [hardware handoff](docs/hardware-handoff.md) and is demonstrated separately. No physical result is claimed here.
 
 ## What runs where
 
@@ -27,7 +39,11 @@ A supervised red crossing from RUNNING starts the spoken guide immediately. In t
 
 Read the [implementation handoff](docs/implementation-handoff.md) for paired USB operation, local clips, narration and the response UI. The [hardware handoff](docs/hardware-handoff.md) includes an electrical diagram and bench acceptance checklist. For automated camera tests on a paired installation, start the server with `SC_PHONE=off` and verify DISARMED.
 
+If the simulated controller link is lost, the output stays off and the dashboard makes one automatic attempt to open a new controller session. The exercise still needs a separate Reset and Start. [The recovery rules](docs/implementation-handoff.md#recovery-update--read-before-taking-over) list every condition.
+
 ## Project milestones
+
+**H5.9 · Response screen and link recovery** present the QNX injury check on one screen, with the QNX deadline, both answers, one picture per first aid sentence and a protocol track built from QNX events. A lost controller session recovers without restarting the exercise.
 
 **H5.3–H5.8 · Prevention and response** add an adjustable warning band, trajectory plus feed context, opt-in simulator stops, a QNX injury check, a separate alarm indicator and four supervised fault experiments. Early stops are training hypotheses. They never establish an injury or call an emergency service.
 
@@ -184,6 +200,9 @@ Use `make build-qnx` to cross-compile without booting. Use `make verify-replay` 
 | --- | --- |
 | Supervised crossing and recovery | [Observation-only role](src/qnx/security/vision.pol), [guest fusion](src/qnx/fusion/sc_fusion_main.c), [supervisor](src/qnx/supervisor/sc_supervisor.c), [UART link](src/qnx/link/sc_link.c) and [end-to-end verification](tests/controller/supervised.py) |
 | Hand and workpiece observations | [OpenCV adapter](host/vision/detector.py), [guest input reader](src/qnx/fusion/sc_fusion_main.c), [C fusion rules](src/core/sc_fusion.c) and [guest equivalence tests](tests/vision/run.py) |
+| Prevention patterns | [Feed pause and reversal](src/core/sc_motion.c), [projected reach](src/core/sc_prediction.c), [view agreement](src/core/sc_context.c) and [the paired camera and mouse test](tests/controller/prevention.py) |
+| Injury check and deadline | `R_CHECK` and `expire_vision` in [the supervisor](src/qnx/supervisor/sc_supervisor.c) use a QNX pulse or the next IPC request. [The automatic test](tests/controller/automatic.py) covers cancel, accept and silence |
+| Isolated fault experiments | [Twelve cases](tools/qnx/fault_lab.py) in disposable QNX guests and [their assertions](tests/controller/faults.py) |
 | Native supervisor | [QNX IPC and pulses](src/qnx/supervisor/sc_supervisor.c), [role policy](src/qnx/security/safecell.pol) and [kernel trace verification](tools/qnx/verify_native.py) |
 | Observer isolation | [Read-only resource manager](src/qnx/statusfs/sc_statusfs.c), [history consumer](src/qnx/recorder/sc_recorder.c) and [local dashboard service](host/api/server.py) |
 | Fault injection | [Guest scenario](tools/qnx/session.sh) and [IPC probes](tests/integration/sc_probe.c) |
@@ -191,6 +210,32 @@ Use `make build-qnx` to cross-compile without booting. Use `make verify-replay` 
 | Execution inside QNX | [Guest runner](tools/qnx/guest.py) verifies the OS, transfers two files and invokes `./sc-replay inputs.csv` |
 | Decision logic | [sc_step](src/core/sc_core.c) evaluates expiry before each event. [replay](src/replay/sc_replay.c) feeds both policies the same timestamp |
 | Verification | [Independent comparator](tests/compare.py) checks the ordered output. [Evidence](docs/qnx-evidence.md) records the target result and file digest |
+
+### Output from the target
+
+Native processes in the supervised guest, from `uname -a` and `pidin -F "%a %N %p %J"`. A state of `RECEIVE` means the server is blocked waiting for a message.
+
+```text
+QNX noname 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
+  815126 sc-supervisor       15r RECEIVE
+  839703 sc-statusfs         10r RECEIVE
+  839704 sc-heartbeat        15r NANOSLEEP
+  909337 sc-link             15r NANOSLEEP
+  909338 sc-recorder         10r NANOSLEEP
+ 5029918 sc-fusion           12r REPLY
+```
+
+Decisions recorded during one attended laptop camera crossing. Shadow policy A keeps running on the heartbeat. Policy B locks on the vision message, and the unanswered check closes on the QNX deadline. `ms` is guest uptime.
+
+```text
+ms       event       trigger      A        B        permit  response
+2378850  TICK        TIMER_PULSE  RUNNING  RUNNING  1       CLOSED
+2378856  ZONE_ENTRY  VISION_IPC   RUNNING  LOCKED   0       CHECK
+2388859  NO_REPLY    IPC_CHECK    RUNNING  LOCKED   0       NO_REPLY
+2415341  CHECK_OK    IPC          RUNNING  LOCKED   0       CLOSED
+```
+
+The displayed priority can change while a server handles a client message, because QNX message passing carries the sender's priority.
 
 ## Architecture and reproducibility
 
@@ -211,7 +256,7 @@ The [nine scenarios](tests/fixtures/acceptance.csv) cover startup, periodic inpu
 
 The team created the decision core and scenarios in December 2026. H1 packages the original core with stricter input handling, independent regression checks and a reproducible QNX runner. [Design history](docs/decisions/0001-replay.md) records what was retained and why.
 
-H2 integrates the team's QNX isolation, trace and IPC experiments. [Integration decisions](docs/decisions/0002-native.md) explain which parts changed. All H1 events, including `TICK`, are file inputs. H2 uses simulated sources and real QNX timer pulses. H3 adds inference and fusion. H4 adds the independent controller and fault tests. The supervised profile connects these components in a camera-driven exercise with a simulated output.
+H2 integrates the team's QNX isolation, trace and IPC experiments. [Integration decisions](docs/decisions/0002-native.md) explain which parts changed. All H1 events, including `TICK`, are file inputs. H2 uses simulated sources and real QNX timer pulses. H3 adds inference and fusion. H4 adds the independent controller and fault tests. The supervised profile connects these components in a camera-driven exercise with a simulated output. H5 adds prevention patterns, the injury check, the private contact exercise, link recovery and the response screen.
 
 Physical optical calibration, webcam accuracy, physical ESP32 validation and operator trials remain open. SafeCell is an educational prototype. It must never be used to protect people or operate machinery.
 
