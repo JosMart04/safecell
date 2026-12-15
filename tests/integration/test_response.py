@@ -134,9 +134,11 @@ class Release(unittest.TestCase):
         clock.return_value=146
         self.assertEqual(call_state(sample()),"EXPIRED")
 
-def crossing():
-    row=sample("CHECK")
-    row["current"].update(ms=500,session=1,id=16)
+def crossing(phase="NO_REPLY"):
+    row=sample(phase)
+    t=10490 if phase=="NO_REPLY" else 500
+    row["current"].update(ms=t,session=1,id=16)
+    row["timeline"]=[dict(event=phase,id=15,ms=t)]
     row["incidents"]=[dict(id=12,ms=490,previous_b="RUNNING",cause="ZONE_ENTRY",
                            camera="laptop",workcell=True,session=1,run_id="test",trigger="VISION_IPC")]
     return row
@@ -145,6 +147,12 @@ def crossing():
 class Automatic(unittest.TestCase):
     def test_only_new_supervised_crossings_and_deliberate_help(self):
         self.assertEqual(dial.auto_target(crossing(),"test",10),12)
+        self.assertEqual(dial.auto_target(crossing("HELP"),"test",10),12)
+        self.assertEqual(dial.auto_target(crossing("CHECK"),"test",10),0)
+        self.assertEqual(dial.auto_target({**crossing(),"timeline":[]},"test",10),0)
+        delayed=crossing("CHECK")
+        delayed["current"]["ms"]+=11000
+        self.assertEqual(dial.auto_target(delayed,"test",10),0)
         self.assertEqual(dial.auto_target(crossing(),"test",12),0)
         self.assertEqual(dial.auto_target(crossing(),"other",10),0)
         for changes in (dict(workcell=False),dict(camera=None),dict(cause="VISION_LOST"),
@@ -153,7 +161,7 @@ class Automatic(unittest.TestCase):
             state=crossing()
             state["incidents"][0].update(changes)
             self.assertEqual(dial.auto_target(state,"test",10),0)
-        for changes in (dict(ms=3000),dict(permit=1),dict(response="NO_REPLY"),dict(response="CLOSED")):
+        for changes in (dict(ms=12500),dict(permit=1),dict(response="CHECK"),dict(response="CLOSED")):
             state=crossing()
             state["current"].update(changes)
             self.assertEqual(dial.auto_target(state,"test",10),0)
@@ -172,6 +180,7 @@ class Automatic(unittest.TestCase):
             cooldown=crossing()
             cooldown["incidents"][0]["id"]=18
             cooldown["current"].update(id=20,response_id=18)
+            cooldown["timeline"][0]["id"]=19
             states=[check,second,check,check,cooldown,{**check,"connected":False}]
             with (TemporaryDirectory() as folder,patch.object(dial,"STATE",Path(folder)),
                   patch.object(dial,"status",side_effect=states),patch.object(dial,"sleep"),

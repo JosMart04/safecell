@@ -126,14 +126,20 @@ def auto_target(frame, run, baseline):
     if row.get("response") == "HELP" and frame.get("manual_call_id") == incident:
         return incident
     items = frame.get("incidents") or []
-    if row.get("response") not in ("CHECK","HELP") or not items:
+    if row.get("response") not in ("NO_REPLY","HELP") or not items:
         return 0
     event = items[0]
     if (event.get("id") != incident or event.get("session") != row.get("session")
             or event.get("run_id") != run or event.get("previous_b") != "RUNNING"
             or event.get("cause") != "ZONE_ENTRY" or event.get("trigger") != "VISION_IPC"
-            or event.get("camera") not in ("laptop","phone") or event.get("workcell") is not True
-            or not 0 <= row["ms"]-event["ms"] < 2000):
+            or event.get("camera") not in ("laptop","phone") or event.get("workcell") is not True):
+        return 0
+    # QNX owns the response deadline. A crossing is only a check. Require
+    # a subsequent explicit HELP or the guest's actual NO_REPLY transition.
+    transition = next((e for e in frame.get("timeline",[])
+                       if e.get("event")==row["response"] and e["id"]>incident),None)
+    if (not transition or not event["ms"] <= transition["ms"] <= row["ms"]
+            or row["ms"]-transition["ms"] >= 2000):
         return 0
     return incident
 
@@ -203,7 +209,7 @@ def automatic(initial, number, seconds=3600):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--auto",action="store_true",help="Allow immediate real calls to the consenting contact for one hour")
+    mode.add_argument("--auto",action="store_true",help="Allow real calls on explicit help or QNX timeout for one hour")
     mode.add_argument("--auto-drill",action="store_true",help="Exercise automatic decisions without contacting Android")
     mode.add_argument("--prepare", action="store_true", help="Confirm one test call on the local dashboard after HELP")
     mode.add_argument("--arm", action="store_true", help="Allow one real private attempt after explicit confirmation")

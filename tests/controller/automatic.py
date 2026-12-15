@@ -48,33 +48,61 @@ def simulated_adapter():
 def verify():
     with simulated_adapter() as token:
         # Ordinary scripted clients do not carry the workcell routing label.
-        for labelled in (False,True):
+        # Reuse the same camera for consecutive incidents, as in a live exercise.
+        for labelled, cases in ((False, ("scripted",)), (True, ("cancel", "accept", "timeout"))):
             camera=sc.Camera()
             url=sc.STREAM+("&exercise=workcell" if labelled else "")
             assert sc.get()["contact_challenge"]==token and sc.get()["contact"]=="AUTO_SIM"
             with patch.object(sc,"STREAM",url),camera.stream():
-                camera.arm()
-                camera.view="entry"
-                lock=sc.stopped("ZONE_ENTRY")
-                assert lock["response"]=="CHECK" and lock["permit"]==0
-                if labelled:
-                    data=wait_contact("SIMULATED")
-                    assert data["current"]["response"]=="CHECK"
-                    assert data["incidents"][0]["workcell"] is True
-                    assert data["current"]["response_id"]==lock["id"] or data["incidents"][0]["id"]==lock["response_id"]
-                    print("PASS  New QNX crossing dispatched in CHECK before timeout, with no prompt")
-                    sc.wait(lambda r,b:r["response"]=="NO_REPLY",timeout=14)
-                    assert sc.get()["contact"]=="SIMULATED"
-                    print("PASS  NO_REPLY retains the same result without a second dispatch")
-                else:
-                    sleep(.6)
+                sc.wait(lambda r,b:r["vision"]=="TRACKED" and r["vision_capture"]>=5,timeout=12)
+                for case in cases:
+                    camera.arm()
+                    camera.view="entry"
+                    lock=sc.stopped("ZONE_ENTRY")
+                    assert lock["response"]=="CHECK" and lock["permit"]==0
+                    data=sc.get()
+                    assert data["incidents"][0]["workcell"] is labelled
+                    assert data["incidents"][0]["id"]==lock["response_id"]
+                    sleep(.55)
                     assert sc.get()["contact"]=="AUTO_SIM"
-                    print("PASS  Unlabelled test crossing cannot initiate an automatic call")
-                camera.view="tracked"
-                settled=sc.wait(lambda r,b:r["vision"]=="TRACKED")
-                sc.action("CHECK_OK",settled,camera.owner)
-                sc.wait(lambda r,b:r["response"]=="CLOSED")
-                wait_contact("AUTO_SIM")
+                    if case=="cancel":
+                        sc.action("CHECK_OK",lock,camera.owner)
+                        sc.wait(lambda r,b:r["response"]=="CLOSED")
+                        sleep(.45)
+                        assert sc.get()["contact"]=="AUTO_SIM"
+                        print("PASS  I'm OK closes the check without dispatch")
+                    elif case=="timeout":
+                        while True:
+                            frame=sc.get()
+                            row=frame["current"]
+                            assert row["ms"]<lock["deadline"]+3500
+                            if row["response"]=="NO_REPLY":
+                                assert row["ms"]>=lock["deadline"]
+                                break
+                            assert row["response"]=="CHECK" and frame["contact"]=="AUTO_SIM"
+                            sleep(.12)
+                        data=wait_contact("SIMULATED")
+                        assert data["current"]["response_id"]==lock["response_id"]
+                        print("PASS  No dispatch in CHECK, automatic dispatch after QNX NO_REPLY")
+                    else:
+                        sc.action("HELP",lock,camera.owner)
+                        early=sc.wait(lambda r,b:r["response"]=="HELP")
+                        assert early["ms"]<lock["deadline"]
+                        if case=="accept":
+                            data=wait_contact("SIMULATED")
+                            assert data["current"]["response_id"]==lock["response_id"]
+                            assert data["current"]["ms"]<lock["deadline"]
+                            print("PASS  Yes triggers one dispatch before timeout")
+                        else:
+                            sleep(.65)
+                            assert sc.get()["contact"]=="AUTO_SIM"
+                            print("PASS  Unlabelled test client cannot initiate an automatic call")
+                    camera.view="tracked"
+                    settled=sc.wait(lambda r,b:r["vision"]=="TRACKED")
+                    if case!="cancel":
+                        sc.action("CHECK_OK",settled,camera.owner)
+                    sc.wait(lambda r,b:r["response"]=="CLOSED")
+                    wait_contact("AUTO_SIM")
             sc.wait(lambda r,b:r["vision"]=="WAITING")
     print("PASS  Stop auto calls leaves the exercise locked and the adapter disabled")
 

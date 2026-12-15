@@ -6,7 +6,7 @@ import type {Frame} from "./data"
 // The same reviewed, cited text drives the captions and the local audio.
 const sequence:Topic[]=["safety","bleeding","part","support"]
 const channels:Record<string,string>={
-  AUTO_READY:"Automatic private call · A red crossing from RUNNING calls the volunteer immediately.",
+  AUTO_READY:"Automatic private call · After a red crossing, call on request or after 10 seconds without a reply.",
   AUTO_SIM:"Automatic drill · Calls are simulated.",
   COOLDOWN:"Call cooldown · No redial. Wait for Automatic private call before a new exercise.",
   ALREADY_HANDLED:"This incident has already been handled. No retry.",
@@ -28,7 +28,7 @@ export function ResponsePanel({frame,guide,reading}:{frame:Frame,guide:()=>void,
   const check=phase==="CHECK", escalated=phase==="HELP"||phase==="NO_REPLY"
   const channel=frame.contact??"DISARMED"
   const auto=!!frame.contact_challenge && channel!=="CONFIRM"
-  const instant=channel==="AUTO_READY" && !check && !escalated && location.port==="8098"
+  const instant=channel==="AUTO_READY" && !escalated && (check || location.port==="8098")
   const [pending,send]=useState(false),[error,note]=useState("")
   const [muted,mute]=useState(location.port==="8139"),[silent,setSilent]=useState(false),[speaking,speak]=useState(false)
   const [answering,answer]=useState(false)
@@ -106,7 +106,7 @@ export function ResponsePanel({frame,guide,reading}:{frame:Frame,guide:()=>void,
   }
   async function respond(action:"CHECK_OK"|"HELP"){
     if(!r||pending)return
-    if(action==="HELP" && !instant && !window.confirm(channel==="PREPARED"?"Open the help exercise? Confirm any real private call separately on the laptop dashboard.":channel==="ARMED"?
+    if(action==="HELP" && !instant && !(check&&channel==="AUTO_SIM") && !window.confirm(channel==="PREPARED"?"Open the help exercise? Confirm any real private call separately on the laptop dashboard.":channel==="ARMED"?
       "Request help and allow one real private call to the preselected volunteer?":
       "Start the local help exercise and voice guide? No call is authorized by this button."))return
     send(true);note("")
@@ -122,9 +122,10 @@ export function ResponsePanel({frame,guide,reading}:{frame:Frame,guide:()=>void,
     <div aria-live="polite"><b>{!r?"Response status unknown":check?"Exercise stopped · Are you injured?":
       phase==="NO_REPLY"?"No reply · First aid guide":escalated?"Help requested · Exercise locked":"Response drill"}</b>
       {check&&r&&<strong className="amber"> · {Math.max(0,Math.ceil(((r.deadline??0)-r.ms)/1000))} s</strong>}
-      <p>{!r?"QNX unavailable. Use the first aid guide or a phone directly.":channels[channel]}</p>
+      {!(check && (instant||channel==="AUTO_SIM"))&&<p>{!r?"QNX unavailable. Use the first aid guide or a phone directly.":channels[channel]}</p>}
+      {check && (instant||channel==="AUTO_SIM") && <p className="call-wait">No call yet. Choose I’m OK to cancel, or Yes to call now. No reply starts the call when QNX reaches zero.</p>}
       {cue&&<p>QNX incident #{r?.response_id} · Training contact only. For a real emergency in Lima, call SAMU 106 immediately.</p>}
-      {channel==="AUTO_READY" && <p>Private test · No confirmation · {Math.ceil((frame.contact_seconds??0)/60)} min left</p>}
+      {channel==="AUTO_READY" && <p>Private test · {Math.ceil((frame.contact_seconds??0)/60)} min left</p>}
       {silent&&cue&&<p>Voice unavailable or blocked. Read the prompt or replay it.</p>}
       {error&&<p role="alert">{error}</p>}
     </div>
@@ -143,8 +144,8 @@ export function ResponsePanel({frame,guide,reading}:{frame:Frame,guide:()=>void,
     </div>}
     <div className="response-actions">
       {cue && !prompt && <button className="secondary" disabled={pending} onClick={()=>void respond("CHECK_OK")}>{check?"I'm OK":"Close check"}</button>}
-      {!escalated && !(auto && check) && <button className="primary" disabled={pending||!r||frame.lab_running} onClick={()=>void respond("HELP")}>
-        {instant?"Call private contact now":channel==="PREPARED"?"Request help · test phone":channel==="ARMED"?"Help + private call":channel==="DRILL_READY"?"Request help · simulation":"Request local help"}</button>}
+      {!escalated && !(check&&channel==="COOLDOWN") && <button className="primary" disabled={pending||!r||frame.lab_running} onClick={()=>void respond("HELP")}>
+        {instant?(check?"Yes, call now":"Call private contact now"):check&&channel==="AUTO_SIM"?"Yes, simulate call":channel==="PREPARED"?"Request help · test phone":channel==="ARMED"?"Help + private call":channel==="DRILL_READY"?"Request help · simulation":"Request local help"}</button>}
       {cue&&<><button className="secondary" onClick={guide}>First aid guide</button>
         {!reading&&<button className="link" onClick={()=>{if(speaking){mute(true);speak(false)}else if(muted)mute(false);else play(finished?0:index)}}>
           {speaking?"Mute voice":"Replay voice"}</button>}</>}
