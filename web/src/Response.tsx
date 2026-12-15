@@ -7,6 +7,7 @@ import type {Frame} from "./data"
 // The same reviewed, cited text drives the captions and the local audio.
 const channels:Record<string,string>={
   AUTO_READY:"Automatic private call · After a red crossing, call on request or after 10 seconds without a reply.",
+  LINK_WAIT:"Private calls paused · Waiting for the simulator to reconnect. No previous incident will be dialed.",
   USB_WAIT:"Paired USB phone unavailable · Reconnect and authorize the phone before a new exercise.",
   WAIT_CLOSED:"Waiting for a fresh exercise · Close the current check and return to LOCKED. No delayed call.",
   AUTO_SIM:"Automatic drill · Calls are simulated.",

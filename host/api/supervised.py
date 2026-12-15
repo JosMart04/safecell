@@ -31,6 +31,8 @@ class Supervised:
         self.manual_call_id = None
         self.relink = relink
         self.restoring = False
+        self.relink_failed = False
+        self.sockets = set()
         self.lab = lab
         self.fusion = fusion
         self.operator = operator
@@ -63,6 +65,87 @@ class Supervised:
     def publish_phone(self, frame, row, started):
         # Only the latest frame is retained. A slow viewer never delays the guard.
         self.phone = (frame, row, started)
+
+    def recoverable(self, snapshot):
+        r = snapshot.get("current") or {}
+        b = snapshot.get("controller") or {}
+        return bool(self.relink and not (self.lab and self.lab.running)
+                    and snapshot.get("profile")=="SUPERVISED" and snapshot.get("connected")
+                    and b.get("origin")=="SIMULATION" and b.get("logical_output")==0
+                    and r.get("b")=="LOCKED" and r.get("permit")==0
+                    and r.get("response") in ("IDLE","CLOSED")
+                    and (r.get("lost") or (r.get("reason")=="SESSION" and r.get("sample") is None)))
+
+    async def watch_link(self, monitor):
+        # One bounded recovery per outage. A failed attempt requires the operator.
+        while True:
+            await asyncio.sleep(.5)
+            if self.pending or self.relink_failed:
+                continue
+            snapshot = monitor.snapshot()
+            if self.recoverable(snapshot):
+                try:
+                    await self.restore_link(monitor, snapshot["current"]["generation"])
+                except HTTPException as error:
+                    print("Simulator recovery paused:", error.detail, flush=True)
+
+    async def restore_link(self, monitor, generation):
+        snapshot = monitor.snapshot()
+        if self.pending or not self.recoverable(snapshot) or snapshot["current"]["generation"]!=generation:
+            raise HTTPException(409, "Wait for a locked simulator with a closed response")
+        original = snapshot["current"]
+        new_session = int(bool(original["lost"]))
+        session = original["session"] + new_session
+        self.pending = self.restoring = True
+        self.relink_failed = False
+        proc = None
+        try:
+            if not 1 <= session <= 2147483647:
+                raise HTTPException(409, "Start a new simulator instance")
+            # Release the old camera IPC sessions. The browser retains the local
+            # tracks and the two roles. Never accept a sample from the old owner.
+            if self.sockets:
+                await asyncio.wait_for(asyncio.gather(
+                    *(ws.close(code=1012) for ws in tuple(self.sockets)), return_exceptions=True), 3)
+            for _ in range(50):
+                snapshot = monitor.snapshot()
+                r = snapshot.get("current") or {}
+                if not self.connected and not self.owner and r.get("vision")=="WAITING":
+                    break
+                await asyncio.sleep(.1)
+            if (not self.recoverable(snapshot) or self.connected or self.owner or r.get("vision")!="WAITING"
+                    or r.get("session")!=original["session"] or r.get("lost")!=original["lost"]):
+                raise HTTPException(409, "Waiting for previous vision and controller sessions to retire")
+            proc = await asyncio.create_subprocess_exec(*self.relink, str(session), str(new_session),
+                                                        stdout=asyncio.subprocess.DEVNULL)
+            result = await asyncio.wait_for(proc.wait(), 8)
+            if not result:
+                for _ in range(50):
+                    await asyncio.sleep(.1)
+                    frame = monitor.snapshot()
+                    r, b = frame.get("current") or {}, frame.get("controller") or {}
+                    if (frame.get("connected") and r.get("session")==session and r.get("b")=="LOCKED"
+                            and r.get("permit")==0 and not r.get("lost") and r.get("sample") is not None
+                            and r["sample"] < r["limit"] and b.get("origin")=="SIMULATION"
+                            and b.get("session")==session and b.get("state")=="ARMED"
+                            and b.get("logical_output")==0):
+                        print("Simulator link verified, locked session",session,flush=True)
+                        return {"session":session, "permit":0}
+            raise HTTPException(409,"No fresh controller acknowledgement. Check session status.")
+        except (OSError, asyncio.TimeoutError) as exc:
+            self.relink_failed = True
+            raise HTTPException(409, "Could not verify controller recovery. Retry from the laptop.") from exc
+        except HTTPException:
+            self.relink_failed = True
+            raise
+        finally:
+            if proc and proc.returncode is None:
+                try:
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
+                await proc.wait()
+            self.restoring = self.pending = False
 
     def attach(self, app, detector, monitor, observer, advisory_detector, recent_motion=None):
         if self.lab:
@@ -113,6 +196,7 @@ class Supervised:
                 return await ws.close(code=1008)
             guarded = role == "auto" and self.owner is None
             self.connected.add(channel)
+            self.sockets.add(ws)
             if guarded:
                 self.primary = channel
                 self.owner = token_hex(24)
@@ -138,6 +222,7 @@ class Supervised:
                 pass
             finally:
                 self.connected.discard(channel)
+                self.sockets.discard(ws)
                 if channel == "phone":
                     self.phone = None
                 if guarded:
@@ -153,39 +238,7 @@ class Supervised:
         async def restore(request: Request, generation: int):
             if not local(request) or is_phone(request) or request.headers.get("x-safecell-relink") != "simulation":
                 raise HTTPException(403, "Use the local simulator console")
-            snapshot = monitor.snapshot()
-            row, board = snapshot.get("current") or {}, snapshot.get("controller") or {}
-            if (not self.relink or self.pending or self.connected or (self.lab and self.lab.running)
-                    or board.get("origin") != "SIMULATION" or board.get("logical_output") != 0
-                    or row.get("generation") != generation or row.get("b") != "LOCKED" or row.get("permit") != 0
-                    or row.get("response") not in ("IDLE","CLOSED") or row.get("vision") != "WAITING"
-                    or not (row.get("lost") or (row.get("reason") == "SESSION" and row.get("sample") is None))):
-                raise HTTPException(409,"Stop both cameras and close the response check before reconnecting")
-            session = row["session"] + int(bool(row["lost"]))
-            if not 1 <= session <= 2147483647:
-                raise HTTPException(409, "Start a new simulator instance")
-            self.restoring = self.pending = True
-            try:
-                proc = await asyncio.create_subprocess_exec(*self.relink, str(session), str(int(bool(row["lost"]))),
-                                                            stdout=asyncio.subprocess.DEVNULL)
-                try:
-                    result = await asyncio.wait_for(proc.wait(), 6)
-                except asyncio.TimeoutError:
-                    proc.kill()
-                    await proc.wait()
-                    result = 1
-                if not result:
-                    for _ in range(40):
-                        await asyncio.sleep(.1)
-                        frame = monitor.snapshot()
-                        r, b = frame.get("current") or {}, frame.get("controller") or {}
-                        if (r.get("session")==session and r.get("b")=="LOCKED" and not r["lost"]
-                                and r["sample"] is not None and r["sample"] < r["limit"]
-                                and b.get("session")==session and b.get("state")=="ARMED" and not b["logical_output"]):
-                            return {"session":session, "permit":0}
-                raise HTTPException(409,"No fresh controller acknowledgement. Check session status.")
-            finally:
-                self.restoring = self.pending = False
+            return await self.restore_link(monitor, generation)
 
         @app.post("/api/v1/supervised/{action}/{generation}")
         async def operate(request: Request, action: str, generation: int):

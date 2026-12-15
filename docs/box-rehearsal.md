@@ -27,7 +27,7 @@ The replay runs the decision core on a separate clock. It never sends operator c
 
 ## Recovery
 
-A normal lock is latched. With an open check, end the check first. If **Controller** is missing and the link has expired, stop both camera streams and use **Reconnect simulator** on the laptop. It asks QNX for a new source session and waits for a fresh acknowledgment. It cannot reset or start the exercise. Re-enable the desired primary and check all four conditions. If the link is healthy, leave the camera running and show an unobscured hand outside both colors. Use the tab marked Supervised. Changing the zone or camera breaks continuity.
+A normal lock is latched. With an open check, end the check first. If **Controller** is missing and the link has expired, keep the cameras open. A locked simulator with output off attempts one transport recovery after the check closes. Use **Reconnect simulator** on the laptop if recovery pauses. The new QNX source session requires a fresh acknowledgment. It cannot reset or start the exercise. Check all four conditions again. If the link is healthy, leave the camera running and show an unobscured hand outside both colors. Use the tab marked Supervised. Changing the zone or camera breaks continuity.
 
 ## Verification and limits
 

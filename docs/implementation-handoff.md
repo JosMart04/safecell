@@ -2,6 +2,15 @@
 
 **Start here.** The next UI task is an accessible, paced emergency overlay. Preserve the QNX decision path and its incident identity. Keep project text, code, tests, commits and demo assets in English. This project is an inert training demonstrator. It does not detect injury, deliver medical care or control a cutting machine.
 
+## Recovery update · Read before taking over
+
+The previous intermittent failure was a retired source (SOURCE_LOST, simulator EXPIRED) with a camera socket still open. A separate missing simulator snapshot made the Windows companion exit. The first recorded incident cause can still read ZONE_ENTRY even when the current blocking condition is a lost source.
+
+- [Supervised transport](../host/api/supervised.py) gets one automatic attempt per outage only after the response is closed or idle, the simulated output is confirmed off, QNX is locked with permit zero, and no lab or command is running. It releases old streams, rechecks the conditions and waits for an acknowledged source session. A failed attempt leaves a manual retry button. Do not add RESET or START to this path.
+- [Workcell](../web/src/Workcell.tsx) retains the video tracks and suspends the observation sockets. Wait for relinking=false before reopening. The old camera token must fail. Recheck tracking before attempting Reset. A manual response in progress has priority over transport recovery.
+- LINK_WAIT is a paused private companion. The listener survives absent controller snapshots. After loss, a fresh locked session with a closed check is needed before future calls. No missed calls are replayed. Never weaken the origin or guest deadline checks. Real hardware, shutdown and operator stop remain separate cases.
+- Verified with a simulated phone and an open file-fed camera. A deliberate 850 ms pause of the disposable QEMU process produced a local controller expiry. A new QNX session stayed locked, rejected the previous owner, accepted explicit Reset and Start and handled the next crossing. The subsequent automatic response suite passed. The original field stall's underlying scheduling cause was not established. No new real call was placed to test this fix.
+
 ## Run the next session
 
 Use the local checkout, including its ignored toolchains and private configuration. Check `git status -sb` and `git log -10 --oneline` before modifying it. A public checkout may lack local commits. Never replace the workspace with an older remote or copy secrets into a prompt. For a clean environment start with [QNX setup](qnx-setup.md), [native build](native.md), [controller](controller.md) and [supervised demo](supervised.md).
@@ -66,6 +75,7 @@ For a QNX regression use a separate clean launch with real calls disabled. Close
 ```bash
 SC_PHONE=off SC_DASHBOARD_PORT=8098 make dashboard-supervised
 # In another WSL terminal after checking DISARMED and no camera owners
+SC_DASHBOARD_PORT=8098 .venv/bin/python -m tests.controller.link_recovery
 SC_DASHBOARD_PORT=8098 .venv/bin/python -m tests.controller.automatic
 ```
 
@@ -75,7 +85,7 @@ Return to a normal supervised launch after the tests. In Windows use `adb -d get
 
 | Evidence | Scope |
 |---|---|
-| 35 Python integration tests and two local guide tests passed | Includes simulated USB replacement, an elapsed time greater than one hour, temporary telemetry failure and duplicate handling. The long duration uses a controlled clock. |
+| 40 Python integration tests and two local guide tests passed | Includes simulated USB replacement, an elapsed time greater than one hour, temporary telemetry failure and duplicate handling. The long duration uses a controlled clock. |
 | Ten browser assertions passed | Two simultaneous synthetic video streams, independent browser recording and decoding, two React response panels, mocked speech completion and mocked torch constraints. No physical camera was used. |
 | Supervised QNX automatic suite passed | Unlabelled client rejection, cancellation, early HELP, unanswered CHECK, stop and disarm. Simulated phone and controller. |
 | Windows companion started with the paired Galaxy | Local status AUTO_READY with no hourly timeout and USB mapping present. The running log also showed AUTO_READY → USB_WAIT → AUTO_READY without restarting. Previous attended tests verified ringing after the deadline and continuous voice. No new real call was made during this revision. |

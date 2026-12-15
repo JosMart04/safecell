@@ -1,5 +1,6 @@
 """Local instructor console. Only the supervised simulator enables manual actions."""
 import asyncio
+from contextlib import asynccontextmanager, suppress
 from collections import OrderedDict, deque
 import csv
 from io import StringIO
@@ -242,7 +243,7 @@ def contact_state(frame):
             row = frame.get("current") or {}
             matching = (row.get("response") in ("CHECK","HELP","NO_REPLY")
                         and data["incident"] == row.get("response_id"))
-            waiting = state in ("AUTO_READY","AUTO_SIM","COOLDOWN","USB_WAIT","WAIT_CLOSED") and not data["incident"]
+            waiting = state in ("AUTO_READY","AUTO_SIM","COOLDOWN","USB_WAIT","WAIT_CLOSED","LINK_WAIT") and not data["incident"]
             if (isinstance(token,str) and re.fullmatch("[0-9a-f]{32}",token) and (persistent or 0<remaining<=3601)
                     and elapsed < (12 if state=="DIALING" else 2)
                     and (waiting or (matching and state in ("DIALING","REQUEST_SENT","SIMULATED","UNAVAILABLE",
@@ -293,7 +294,18 @@ def record_choice(frame, incident, challenge, choice):
 
 
 def application(monitor, static=True, observer=None, guard=None):
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    @asynccontextmanager
+    async def lifecycle(app):
+        task = asyncio.create_task(guard.watch_link(monitor)) if getattr(guard, "relink", None) else None
+        try:
+            yield
+        finally:
+            if task:
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
+
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifecycle)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
 
     def live_frame():
@@ -303,6 +315,8 @@ def application(monitor, static=True, observer=None, guard=None):
         return {**frame, "contact": contact, "contact_challenge": challenge, "contact_seconds": seconds,
                 "primary_camera": guard.primary if guard else None,
                 "manual_call_id": getattr(guard,"manual_call_id",None),
+                "relinking": bool(getattr(guard,"restoring",False)),
+                "relink_failed": bool(getattr(guard,"relink_failed",False)),
                 "lab_running": bool(lab and lab.running)}
 
     if guard:
@@ -428,7 +442,7 @@ def serve(cmd, observer, board=None, guard=None):
         try:
             print(f"SafeCell simulation  http://127.0.0.1:{port}/", flush=True)
             uvicorn.run(app, host="127.0.0.1", port=port, access_log=False, proxy_headers=False,
-                        lifespan="off", ws_max_size=1300000, ws_max_queue=1,
+                        lifespan="on", ws_max_size=1300000, ws_max_queue=1,
                         ws_per_message_deflate=False)
         finally:
             if phone is not None and phone.poll() is None:

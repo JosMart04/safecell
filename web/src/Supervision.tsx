@@ -15,9 +15,10 @@ export function Supervision({frame, owner, camera, result}:{
   const tracked=r?.vision==="TRACKED" && result?.vision==="HAND TRACKED" && result.quality==="VISIBLE"
   const check=!!r?.response && !["IDLE","CLOSED"].includes(r.response)
   const retired=!!r?.lost || (r?.reason==="SESSION" && r.sample==null)
-  const fresh=!!r && r.sample!==null && r.sample<r.limit && !retired
+  const restoring=!!frame.relinking
+  const fresh=!!board && !!r && r.sample!==null && r.sample<r.limit && !retired && !restoring
   const canAct=!check && !!owner && !!camera && !!board && tracked && !sending && fresh && !frame.lab_running
-  const canRestore=retired && !!board && !check && !camera && !frame.primary_camera && board.logical_output===0 &&
+  const canRestore=retired && !!board && !check && !restoring && r?.b==="LOCKED" && r.permit===0 && board.logical_output===0 &&
     board.origin==="SIMULATION" && !sending && !frame.lab_running && location.port!=="8139"
   async function restore(){
     if(!r || !canRestore)return
@@ -25,7 +26,7 @@ export function Supervision({frame, owner, camera, result}:{
     try{
       const res=await fetch("/api/v1/simulator/relink/"+r.generation,{method:"POST",headers:{"X-SafeCell-Relink":"simulation"}})
       if(!res.ok)throw Error()
-    }catch{report("Could not verify the new session. Stop both cameras, then retry on the laptop.")}
+    }catch{report("Waiting for a fresh controller acknowledgement. Retry on the laptop if the link remains unavailable.")}
     finally{send("")}
   }
   const risk:Record<string,string>={PAUSED_REACH:"Feed paused while the hand kept approaching",REVERSAL_REACH:"Rapid feed reversal while the hand kept approaching"}
@@ -39,8 +40,9 @@ export function Supervision({frame, owner, camera, result}:{
   const step=!r || !board?"Waiting for QNX and the ESP32 simulator.":
     frame.lab_running?"A separate QNX experiment is running. Camera controls will return when it finishes.":
     check?"Finish the response check before resetting the session.":
-    retired?camera||frame.primary_camera?"The controller link expired. Stop both cameras. Choose Reconnect simulator on the laptop.":
-      "The controller link expired. Reconnect the simulator on the laptop. Output stays off.":
+    restoring?"Reconnecting the controller. Output stays off. Wait for fresh hand tracking.":
+    retired?frame.relink_failed?"Recovery paused. Retry Reconnect simulator on the laptop. The output remains off.":
+      "The controller link expired. SafeCell will reconnect the simulator and keep the output off.":
     !fresh?"Waiting for a fresh controller sample. The last grant cannot be reused.":
     !owner && frame.primary_camera?"Supervision is active on the "+(frame.primary_camera==="phone"?"USB phone":"laptop")+". Use Reset and Start there. Stop that camera to switch.":
     camera && result?.state==="ADVISORY"?"This camera is advisory. Select Use for supervision to take control.":
@@ -73,7 +75,7 @@ export function Supervision({frame, owner, camera, result}:{
       {r?.b==="LOCKED" && r.reason!=="BOOT" && <p role="alert" className="guard-cause">First cause · {reason}</p>}
       {!check && r?.b==="LOCKED" && why && <p className="drill-reason">{why}</p>}
       <p className="explain" aria-live="polite">{step}</p>
-      {retired && location.port!=="8139" && <button className="secondary" disabled={!canRestore} onClick={()=>void restore()}>
+      {retired && frame.relink_failed && location.port!=="8139" && <button className="secondary" disabled={!canRestore} onClick={()=>void restore()}>
         {sending==="LINK"?"Verifying new session…":"Reconnect simulator"}</button>}
       <div className="gate-list" aria-label="Reset and Start requirements">
         {[[fresh,"Controller"],[!!owner,"Camera owner"],[tracked,"Hand tracked"],[!!r&&!check,"Check closed"]].map(([ok,label])=>
@@ -84,9 +86,9 @@ export function Supervision({frame, owner, camera, result}:{
         <button className="primary" disabled={!canAct || !ready} onClick={()=>void operate("START")}><Play/>{sending==="START"?"Starting…":"Start"}</button>
       </div>
       <div className={"drill-step "+(running?"mint":"amber")} role="status">
-        {check?"Response open · Finish above":running?"3 / 3 · RUNNING · Entry check enabled":ready?"2 / 3 · Press Start · Wait for RUNNING":"1 / 3 · Reset with a hand in view"}
+        {check?"Response open · Finish above":!fresh?frame.relink_failed?"Controller · Retry connection":"Controller · Waiting for valid samples":running?"3 / 3 · RUNNING · Entry check enabled":ready?"2 / 3 · Press Start · Wait for RUNNING":"1 / 3 · Reset with a hand in view"}
       </div>
-      {error && <p className="amber" role="alert">{error}</p>}
+      {error && (!fresh || !error.startsWith("Waiting for a fresh")) && <p className="amber" role="alert">{error}</p>}
     </section>
     <section className="panel">
       <div className="heading"><h2><Cpu/>ESP32 simulator</h2>

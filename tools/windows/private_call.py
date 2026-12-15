@@ -176,10 +176,19 @@ def confirm_private_call(run, incident, baseline, stop):
     return "EXPIRED"
 
 
+def interrupted(frame):
+    """Missing board telemetry is distinct from a change to physical hardware."""
+    board = frame.get("controller") or {}
+    row = frame.get("current") or {}
+    return (not board or not row or row.get("lost") or frame.get("relinking")
+            or board.get("state") in ("EXPIRED","EXHAUSTED","STOPPED")
+            or (row.get("reason")=="SESSION" and row.get("sample") is None))
+
+
 def auto_target(frame, run, baseline):
     """Only a new QNX incident tied to the supervised workcell can dispatch."""
     row = frame.get("current") or {}
-    if (frame.get("run_id") != run or not frame.get("connected") or frame.get("lab_running")
+    if (interrupted(frame) or frame.get("run_id") != run or not frame.get("connected") or frame.get("lab_running")
             or frame.get("profile") != "SUPERVISED" or frame.get("age_ms",9999) >= 600
             or (frame.get("controller") or {}).get("origin") != "SIMULATION"
             or row.get("b") != "LOCKED" or row.get("permit") != 0):
@@ -266,6 +275,16 @@ def automatic(initial, number, seconds=3600):
                     break
                 sleep(.12)
                 continue
+            if persistent and not frame.get("controller"):
+                # A stale simulator snapshot is deliberately null. Keep the
+                # listener alive, invalidate eligibility and never queue a call.
+                synchronized = False
+                if previous != ("LINK_WAIT",0) or monotonic()-last_update >= .5:
+                    emit("LINK_WAIT",0)
+                    previous = ("LINK_WAIT",0)
+                    last_update = monotonic()
+                sleep(.2)
+                continue
             if (frame.get("controller") or {}).get("origin") != "SIMULATION":
                 print("Simulator unavailable", flush=True)
                 break
@@ -286,7 +305,7 @@ def automatic(initial, number, seconds=3600):
                         camera_tunnel(observed)
                     serial = observed
                     next_probe = monotonic()+2
-                if not serial or frame.get("lab_running") or frame.get("age_ms",9999)>=600:
+                if interrupted(frame) or not serial or frame.get("lab_running") or frame.get("age_ms",9999)>=600:
                     synchronized = False
                 elif (row.get("response") in ("IDLE","CLOSED") and
                       row.get("b")=="LOCKED" and row.get("permit")==0):
@@ -328,7 +347,7 @@ def automatic(initial, number, seconds=3600):
                       and row.get("response") in ("CHECK","HELP","NO_REPLY"))
             state = outcome if active else ("COOLDOWN" if monotonic()-last_attempt<30 else ready)
             if persistent and not synchronized and not active:
-                state = "USB_WAIT" if not serial else "WAIT_CLOSED"
+                state = "LINK_WAIT" if interrupted(frame) else "USB_WAIT" if not serial else "WAIT_CLOSED"
             sent_context = context if state=="REQUEST_SENT" else None
             pair = (state,baseline if active else 0)
             if pair != previous:

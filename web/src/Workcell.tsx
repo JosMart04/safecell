@@ -256,7 +256,11 @@ export function Preview({expanded,guard}:{expanded:boolean,guard?:Frame}) {
   },[stream])
   // Away from Workcell the example clip sleeps. Only a live camera keeps a monitor on other pages.
   const supervisingSocket=guarded && !!stream
-  const active=(visible && expanded && (!guarded || example)) || !!stream
+  // Keep local tracks open but do not reuse a retired QNX camera session.
+  const row=guard?.current
+  const paused=!!guard?.relinking || (!!row && ["IDLE","CLOSED"].includes(row.response??"") &&
+    (!!row.lost || (row.reason==="SESSION" && row.sample===null)))
+  const active=!paused && ((visible && expanded && (!guarded || example)) || !!stream)
   useEffect(()=>{
     setOwner("")
     observe(false)

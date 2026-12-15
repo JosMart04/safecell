@@ -29,6 +29,8 @@ export type Frame = {
   contact?:string, contact_challenge?:string|null, contact_seconds?:number
   pattern?:string|null
   lab_running?:boolean
+  relinking?:boolean
+  relink_failed?:boolean
   timeline?:Pick<Row,"ms"|"id"|"trigger"|"event"|"a"|"b"|"reason"|"permit"|"vision">[]
   fusion?:Result["context"]
   profile?:string

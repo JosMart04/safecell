@@ -75,3 +75,30 @@ class Paired(TestCase):
               patch.object(dial,"usb_serial",return_value="different")):
             dial.PAIR.write_text("a"*64)
             self.assertEqual(dial.paired_serial(),"")
+
+    def test_stale_board_never_disarms_service_or_redials_old_incident(self):
+        expired=closed()
+        expired["current"].update(lost=1)
+        expired["controller"].update(state="EXPIRED")
+        active=closed()
+        active["current"].update(b="RUNNING",permit=1)
+        new=closed()
+        new["current"].update(id=20,session=2)
+        fresh=crossing()
+        fresh["incidents"][0].update(id=25,session=2)
+        fresh["current"].update(response_id=25,id=27,session=2)
+        fresh["timeline"][0]["id"]=26
+        frames=[closed(),dict(closed(),controller=None),expired,crossing(),active,new,
+                fresh,fresh,dict(new,run_id="end")]
+        android,states=self.run_service(frames,["paired"]*10,list(range(9)))
+        self.assertIn("LINK_WAIT",states)
+        self.assertIn("WAIT_CLOSED",states)
+        self.assertEqual(states.count("DISARMED"),1)
+        self.assertEqual(states[-2],"REQUEST_SENT")
+        android.assert_called_once_with("test-only","paired")
+
+    def test_physical_controller_still_stops_listener(self):
+        frame=dict(closed(),controller={"origin":"SERIAL"})
+        android,states=self.run_service([closed(),frame],["paired"],[0,1])
+        android.assert_not_called()
+        self.assertEqual(states,["AUTO_READY","DISARMED"])
