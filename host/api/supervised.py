@@ -27,7 +27,8 @@ def thumbnail(frame):
 
 
 class Supervised:
-    def __init__(self, fusion, operator):
+    def __init__(self, fusion, operator, lab=None):
+        self.lab = lab
         self.fusion = fusion
         self.operator = operator
         self.owner = None
@@ -35,12 +36,35 @@ class Supervised:
         self.primary = None
         self.connected = set()
         self.phone = None
+        self.peer = None
+        self.had_peer = False
+
+    def observe_peer(self, row, start):
+        # Keep one categorical QNX result. No peer pixels or device timestamps
+        # enter the primary stream. A lost hand is not proof of occlusion.
+        level = {"HAND TRACKED": 3, "PROXIMITY WARNING": 4, "ZONE ENTRY": 5}.get(row["vision"], 2)
+        self.peer = (start, level if row["quality"] == "VISIBLE" else 2)
+        self.had_peer = True
+
+    def pair(self, start, motion):
+        direction = motion and {"PAUSED": 1, "FORWARD": 2, "REVERSE": 3}.get(motion["direction"])
+        mouse = (direction, motion["seq"], motion["receive_gap_ms"]) if direction else (0, 0, -1)
+        if not self.peer:
+            return (*mouse, int(self.had_peer), -1)
+        stamp, level = self.peer
+        gap = round(abs(start-stamp)*1000)
+        if monotonic()-stamp >= .35:
+            return (*mouse, 1, -1)
+        return (*mouse, level, gap)
 
     def publish_phone(self, frame, row, started):
         # Only the latest frame is retained. A slow viewer never delays the guard.
         self.phone = (frame, row, started)
 
     def attach(self, app, detector, monitor, observer, advisory_detector, recent_motion=None):
+        if self.lab:
+            self.lab.attach(app, self, monitor)
+
         @app.websocket("/api/v1/supervised/phone-view")
         async def phone_view(ws: WebSocket):
             if not local(ws) or is_phone(ws):
@@ -74,7 +98,8 @@ class Supervised:
         async def camera(ws: WebSocket):
             channel = "phone" if is_phone(ws) else "laptop"
             role = ws.query_params.get("role", "auto")
-            if (not local(ws) or channel in self.connected or ws.query_params.get("source") != "camera"
+            if (not local(ws) or (self.lab and self.lab.running)
+                    or channel in self.connected or ws.query_params.get("source") != "camera"
                     or set(ws.query_params) - {"source", "zone", "role"}
                     or role not in ("auto", "view")):
                 return await ws.close(code=1008)
@@ -87,6 +112,7 @@ class Supervised:
             if guarded:
                 self.primary = channel
                 self.owner = token_hex(24)
+                self.had_peer = self.peer is not None
             try:
                 await ws.accept()
                 async with guest(self.fusion if guarded else observer, guarded=guarded) as send:
@@ -95,6 +121,8 @@ class Supervised:
                     await visual(ws, send, detector if guarded else advisory_detector, guarded=guarded,
                                  publish=self.publish_phone if channel == "phone" else None,
                                  secondary=not guarded,
+                                 pair=self.pair if guarded else None,
+                                 peer=self.observe_peer if not guarded else None,
                                  recent_motion=recent_motion if guarded else None,
                                  record=(lambda row: monitor.observe(channel, row)) if guarded else None)
             except (WebSocketDisconnect, ValueError, OSError, EOFError, KeyError, RuntimeError,
@@ -106,6 +134,8 @@ class Supervised:
                     self.phone = None
                 if guarded:
                     self.owner = self.primary = None
+                else:
+                    self.peer = None
                 try:
                     await ws.close()
                 except (RuntimeError, OSError, WebSocketDisconnect):

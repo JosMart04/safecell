@@ -4,6 +4,8 @@ This is an opt-in exercise with a simulated ESP32. A dedicated QNX image support
 
 ## Run and verify
 
+For a hardware-free tour of the current dashboard see [Motion comparison, Mission Control and Fault lab](showcase.md). The supervised primary now uses SC5. Cameras retain independent rectangles. The observer and public clip continue to use SC4.
+
 1. Follow the [native setup](native.md), including `make vision-install` and `make prepare-h2`. Load the SDP environment and use Node 22. Stop any existing SafeCell dashboard before changing profiles.
 2. Run `SC_DASHBOARD_PORT=8098 make dashboard-supervised` in the repository. The first run builds a separate private enforcing image in `build/h4/supervised`.
 3. Open [Workcell](http://127.0.0.1:8098/) in a desktop browser. Select **Enable camera**, show an open hand outside the yellow band and wait for **HAND TRACKED**. Use your other hand to select **Reset** and **Start** separately. Keep the tracked hand visible. The board state **ARMED** means it has accepted a revocation and its logical output is off.

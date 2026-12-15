@@ -7,17 +7,18 @@ import {
   SkipBack, SkipForward, SlidersHorizontal, SquareStack, Timer, Unplug, Scan
 } from "lucide-react"
 import {Chart} from "./Chart"
-import {Preview, Workcell, Traces, Zone, Projection} from "./Workcell"
+import {Preview, Workcell, Traces, Zone, Projection, Comparison} from "./Workcell"
 import {Bench, SupervisedMouse} from "./Bench"
 import {Assistance} from "./Assistance"
 import {Guide} from "./Guide"
+import {Mission, FaultLab} from "./Mission"
 import {clock, count, useTelemetry, type Detail, type Frame, type Incident, type Point, type Row} from "./data"
 import "./style.css"
 import "./workcell.css"
 
 const tabs = [
   ["Session", LayoutDashboard], ["Fault lab", FlaskConical], ["Incidents", History],
-  ["Diagnostics", Cpu], ["About", Info]
+  ["Mission Control", Cpu], ["About", Info]
 ] as const
 const tone = (s?: string) => s==="LOCKED" ? "red" : s==="READY" ? "amber" : s==="RUNNING" ? "mint" : "muted"
 const status = (s?: string) => <b className={"flag "+tone(s)}><i className="dot"/>{s||"UNKNOWN"}</b>
@@ -147,6 +148,7 @@ function Evidence({item,row,lock}:{item:Detail,row:Row,lock:number}){
           {eye && eye.distance!==0 && row.vision!=="STALE" && row.vision!=="WAITING" &&
             <span>Experimental · {eye.prediction.eta_ms!=null?"Projected entry in "+eye.prediction.eta_ms+" ms":eye.prediction.trend}</span>}
           {eye?.workpiece && <span>Mouse · {eye.workpiece.direction} · {eye.workpiece.x} counts · {eye.workpiece.receive_gap_ms} ms receipt gap</span>}
+          {eye?.context && <span>QNX advisory · {eye.context.activity} · {eye.context.views}</span>}
         </div>}
         <div><small>QNX decision #{row.id}</small><b>{row.b} · Permit {row.permit}</b>
           <span>Shadow A · {row.a}</span><span>Lock trigger · {item.trigger.replaceAll("_"," ")}</span></div>
@@ -250,6 +252,7 @@ function App() {
   const frame=useTelemetry()
   const supervised=frame?.profile==="SUPERVISED"
   const [page,setPage]=useState(5)
+  const [compare,setCompare]=useState(false)
   const [bench,setBench]=useState(location.hash==="#bench")
   const [showReplay,setShowReplay]=useState(false)
   const [available,enableBench]=useState(false)
@@ -308,6 +311,12 @@ function App() {
       {supervised && page===5 && location.port!=="8139" && <>
         <SupervisedMouse/>
         <section className="panel extra-replay">
+          <button className="secondary" aria-expanded={compare} onClick={()=>setCompare(!compare)}>
+            <Scan/>{compare?"Close fusion replay":"Compare hand & workpiece motion"}</button>
+          <p className="hint">6 synthetic scenes · Projected hand, mouse direction and a scripted second view · No control over the simulator</p>
+          {compare && <Comparison/>}
+        </section>
+        <section className="panel extra-replay">
           <button className="secondary" aria-expanded={showReplay} onClick={()=>setShowReplay(!showReplay)}>
             <FlaskConical/>{showReplay?"Close scripted replay":"Side view & 3D replay"}</button>
           <p className="hint">Separate QNX exercise · Synthetic sensors · No control over the simulator</p>
@@ -318,10 +327,10 @@ function App() {
       {error && <p role="alert" className="red">{error}</p>}
       {item ? <Replay item={item} back={()=>nav(0)}/> : <>
         <div className="title"><div>
-          <h1>{["Session monitor","Fault lab","Incidents","Diagnostics","About SafeCell"][page]}
+          <h1>{["Session monitor","Fault lab","Incidents","QNX Mission Control","About SafeCell"][page]}
             {page<4 && <span className="tag"><FlaskConical/>Simulation</span>}</h1>
           <div className="meta">QNX OS 8.0 <i/> {supervised?"Supervised":"Reference"} profile <i/> {r?"Session "+String(r.session).padStart(2,"0"):"Telemetry unavailable"}</div>
-          {page<4 && <p className="lede">{supervised && page===1?"Review a hand crossing or a loss of tracking. Only manual actions restart the simulator.":ledes[page]}</p>}
+          {page<4 && <p className="lede">{supervised && page===1?"Each test uses a disposable QNX guest and a separate ESP32 simulator. Your workcell stays locked.":ledes[page]}</p>}
         </div>
         {page===0 && <button className="primary" disabled={!recovered} onClick={()=>recovered && open(recovered)}>
           <RotateCcw/>Replay last recovery</button>}</div>
@@ -329,6 +338,7 @@ function App() {
           <Chart row={r} points={frame?.chart??[]}/><Decision row={r}/>
           <Incidents items={incidents} open={open} all={()=>nav(2)}/><Sources row={r} linked={!!frame?.has_controller}/>
         </div>}
+        {page===1 && supervised && location.port!=="8139" && <FaultLab frame={frame}/>}
         {(page===0 || page===1) && frame?.has_controller && <Controller frame={frame}/>}
         {page===1 && supervised && <Incidents items={incidents} open={open}/>}
         {page===1 && !supervised && <div className="lab">{["Frozen capture","Total silence"].map((name,i)=>{
@@ -341,7 +351,7 @@ function App() {
           </section>
         })}</div>}
         {page===2 && <Incidents items={incidents} open={open}/>}
-        {page===3 && <Diagnostics frame={frame}/>}
+        {page===3 && <><Mission frame={frame}/><Diagnostics frame={frame}/></>}
         {page===4 && <section className="panel info about"><h2><BookOpen/>SafeCell 0.4.0 · Native QNX simulation</h2>
           <p>What happens when a sensor process is alive, but its data is dead?</p>
           <p>SafeCell is a workshop training demonstrator for the QNX Global Hackathon 2026. The supervisor, IPC and timer run inside QNX. Only policy B controls the simulated permit.</p>

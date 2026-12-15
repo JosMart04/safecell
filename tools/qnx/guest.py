@@ -64,7 +64,7 @@ def configuration():
 
 
 @contextmanager
-def snapshot(image, port, *, native=False, uart=None):
+def snapshot(image, port, *, native=False, uart=None, logs=None):
     # Keep the foreground process handle. Never search for or stop unrelated VMs.
     args = [
         "qemu-system-x86_64", "-name", "safecell-replay",
@@ -84,8 +84,11 @@ def snapshot(image, port, *, native=False, uart=None):
                          "-serial", "chardev:board"])
         else:
             args.extend(["-serial", "null"])  # Isolated virtual UART for policy test N6.
+    if logs:
+        args[args.index("-serial")+1] = f"file:{logs}/console.log"
     print(f"Booting a disposable QNX snapshot on loopback port {port}", flush=True)
-    with open("build/h2/qemu.log" if native else "build/qemu.log", "wb") as log:
+    log_dir = logs or Path("build/h2" if native else "build")
+    with open(log_dir / "qemu.log", "wb") as log:
         vm = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=log, stderr=log)
         try:
             yield vm

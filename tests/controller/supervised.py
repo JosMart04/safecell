@@ -121,6 +121,18 @@ def verify():
     status = get()
     assert status["profile"] == "SUPERVISED" and status["controller"]["origin"] == "SIMULATION"
     assert status["current"]["vision"] == "WAITING" and status["permit"] == 0
+    def refuse_lab(case, expected, origin=ORIGIN, marker="simulation"):
+        req = Request(API + "/lab/" + case, method="POST",
+                      headers={"Origin": origin, "X-SafeCell-Lab": marker})
+        try:
+            with urlopen(req, timeout=5):
+                raise AssertionError("Unexpected lab access")
+        except HTTPError as error:
+            assert error.code == expected, error
+    assert len(get("/lab")["cases"]) == 8
+    refuse_lab("policy", 403, origin="https://example.invalid")
+    refuse_lab("policy", 403, marker="")
+    refuse_lab("unknown", 404)
     def refused(endpoint, origin=ORIGIN):
         try:
             with connect(endpoint, origin=origin, proxy=None):
@@ -132,6 +144,8 @@ def verify():
     camera = Camera()
     with camera.stream():
         row = wait(lambda r,b: r["vision"] == "TRACKED")
+        refuse_lab("all", 409)
+        print("PASS  Fault lab rejects other origins, missing marker, unknown cases and a busy camera")
         action("RESET", row, "wrong owner", 403)
         action("ESTOP", row, camera.owner, 400)
         refused(STREAM)
@@ -153,6 +167,12 @@ def verify():
         fact = detail["observations"][event["frame_key"]]
         assert fact["capture"] == event["vision_capture"] and fact["vision"] == "ZONE ENTRY"
         assert fact["hands"] and "image" not in fact
+        assert fact["context"]["views"] == event["views"] == "PRIMARY ONLY"
+        assert event["activity"] == fact["context"]["activity"]
+        assert event["observations"] and event["requests"] > event["observations"]
+        assert all(pid and priority for pid, priority in event["senders"][:6])
+        assert any(item["id"] == event["id"] for item in get()["timeline"])
+        print("PASS  Mission Control sender metadata, incident context and timeline")
         print("PASS  Amber warning stays ON, red entry -> B LOCKED / permit 0 / ESP32 output OFF")
         camera.view = "tracked"
         sleep(.65)

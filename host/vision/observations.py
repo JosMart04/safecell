@@ -29,19 +29,40 @@ class Observation:
     photo: int = 0
     action: int = 0
     tracked: bool = False
+    context: tuple | None = None
 
     def encode(self):
         fields = [self.mode, self.session, self.seq, self.now, self.capture, self.captured,
                   self.quality, self.calibrated, *self.zone, self.mouse, self.counts,
                   self.microns, self.photo, self.action, len(self.hands)]
+        if self.context is not None:
+            if not self.tracked or self.mode != 2 or len(self.context) != 5:
+                raise ValueError("Expected five camera context fields")
+            fields.extend(self.context)
         for hand in self.hands:
             if self.tracked:
                 fields.append(hand["track"])
             fields.extend(n for xy in hand["points"] for n in xy)
-        line = ("SC4 " if self.tracked else "SC3 ") + " ".join(map(str, fields)) + "\n"
+        prefix = "SC5 " if self.context is not None else "SC4 " if self.tracked else "SC3 "
+        line = prefix + " ".join(map(str, fields)) + "\n"
         if len(line) > 1023:
             raise ValueError("Oversized snapshot")
         return line.encode("ascii")
+
+
+def comparison(trial, step):
+    """Repeated 2D approach with different scripted motion and view metadata."""
+    if not 0 <= trial < 6 or not 0 <= step < 20:
+        raise ValueError("Invalid comparison step")
+    x = 267 if trial == 3 else 107+8*step
+    hands = [] if trial == 4 else [dict(track=1, points=[[x+dx,240+dy] for dx,dy in SKELETON])]
+    direction = (2,1,3,1,2,0)[trial]
+    motion = (direction,step+1,30) if direction else (0,0,-1)
+    # The peer is a synthetic category in its own view, never a second image.
+    level, gap = ((3,70),(5,90),(3,225),(4,60),(3,40),(1,-1))[trial]
+    return Observation(trial+1, step+1, step*100, step+1, step*100, hands,
+                       mode=2, mouse=0, photo=-1, tracked=True, quality=1 if trial==4 else 2,
+                       context=(*motion,level,gap))
 
 
 def exercise(step, session=1, scale=250):

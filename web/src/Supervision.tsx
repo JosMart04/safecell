@@ -7,6 +7,8 @@ export function Supervision({frame, owner, camera, result}:{
   frame:Frame, owner:string, camera:boolean, result:Result|null
 }) {
   const r=frame.current, board=frame.controller
+  const context=r && frame.primary_camera && r.vision!=="STALE" && r.vision!=="WAITING"
+    ? (owner && result?.context || frame.fusion) : null
   const [sending,send]=useState("")
   const [error,report]=useState("")
   const ready=r?.b==="READY", running=r?.b==="RUNNING"
@@ -15,6 +17,7 @@ export function Supervision({frame, owner, camera, result}:{
   const reason=r?.first==="ZONE_ENTRY"?"Hand entered the red zone":
     r?.first==="VISION_LOST"?"Hand tracking was lost":r?.reason.replaceAll("_"," ")
   const step=!r || !board?"Waiting for QNX and the ESP32 simulator.":
+    frame.lab_running?"A separate QNX experiment is running. Camera controls will return when it finishes.":
     r.lost?"Controller disconnected. Restart the simulator session.":
     !owner && frame.primary_camera?"Supervision is active on the "+(frame.primary_camera==="phone"?"USB phone":"laptop")+". Use Reset and Start there. Stop that camera to switch.":
     camera && result?.state==="ADVISORY"?"This camera is advisory. Select Use for supervision to take control.":
@@ -60,6 +63,14 @@ export function Supervision({frame, owner, camera, result}:{
         <div><small>Vision input</small><b>{r?.vision??"Unknown"}</b></div>
       </div>
     </section>
+    {context && <section className="panel fusion-context">
+      <div className="heading"><h2><ScanLine/>QNX fusion</h2><span className="origin">Advisory</span></div>
+      <strong className={context.activity==="INSUFFICIENT CONTEXT"?"muted":"mint"}>{context.activity}</strong>
+      <p>{context.mouse_gap_ms<0?"Mouse unavailable":"Mouse receipt gap · "+context.mouse_gap_ms+" ms"}
+        {context.dwell_ms>0?" · Near zone "+(context.dwell_ms/1000).toFixed(1)+" s":""}</p>
+      <strong className={context.views.includes("DISAGREEMENT")?"amber":""}>{context.views}</strong>
+      <p>{context.view_gap_ms>=0?"View receipt gap · "+context.view_gap_ms+" ms":"Only the primary view supervises."}</p>
+    </section>}
     <section className="panel guard-guide">
       <h2><ScanLine/>Try a crossing</h2>
       <p>On the supervised camera, <b className="amber">yellow</b> warns and <b className="red">red</b> withdraws the permit. If tracking expires, QNX locks the session too.</p>

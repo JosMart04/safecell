@@ -21,6 +21,10 @@ The supervised profile is **simulator only**. No physical board, relay or motor 
 
 ## Project milestones
 
+**H5.1 · Motion and view comparison** adds a [six-scene QNX advisory replay](docs/showcase.md#motion-and-view-comparison). In Workcell, choose **Compare hand & workpiece motion**. Watch the same reach alongside forward travel, a pause and a reversal. Two connected cameras can compare projected zone classifications. Only the primary camera can withdraw the simulated permit.
+
+**H5.2 · QNX Mission Control and Fault lab** exposes native IPC counters, last-seen client IDs and priorities, decision events, and independent controller feedback. With cameras off, select **Fault lab → Run all** to run [eight isolated experiments](docs/showcase.md#fault-lab). The tests boot disposable QNX guests with separate simulated controllers. No camera or USB device is required.
+
 **H3 · Hand awareness and sensor fusion** runs two OpenCV hand models locally. A separate QNX process measures projected separation and reconstructs workpiece motion from simulated mouse and photoelectric inputs. The [workcell guide](docs/workcell.md) distinguishes the video feed, supervised side-view replay and the independent first aid training guide.
 
 **H4 · Independent controller** connects a QNX UART process to a separate ESP32 simulator. The [controller guide](docs/controller.md) covers the firmware build, failure cases and local dashboard. The portable C controller runs outside the VM and expires its own grants, even if the guest stops running. The [ESP32 LED bench guide](docs/esp32-bench.md) relays the same UART to a USB board for a desk test with one indicator LED.

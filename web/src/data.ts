@@ -2,6 +2,8 @@ import {useEffect, useState} from "react"
 import type {Prediction,Result} from "./Workcell"
 
 export type Row = {
+  requests:number, heartbeats:number, observations:number, detachments:number,
+  malformed:number, disconnects:number, senders:[number,number][],
   trigger:string, frame_key?:string|null, board_ack?:number|null, board_state?:string|null,
   board_output?:number|null, board_later?:string|null, board_boot?:number|null,
   generation:number, vision:string, vision_capture:number, lost:number,
@@ -17,14 +19,17 @@ export type Incident = {
 }
 export type Detail = Incident & {rows: Row[], observations:Record<string,{
   channel:string, capture:number, quality:string, vision:string, distance:number|null,
-  hands:Result["hands"], zone:number[], prediction:Prediction, workpiece?:Result["workpiece"]
+  hands:Result["hands"], zone:number[], prediction:Prediction, workpiece?:Result["workpiece"], context?:Result["context"]
 }>}
 export type Point = [number, number | null, number | null]
 export type Frame = {
+  lab_running?:boolean
+  timeline?:Pick<Row,"ms"|"id"|"trigger"|"event"|"a"|"b"|"reason"|"permit"|"vision">[]
+  fusion?:Result["context"]
   profile?:string
   primary_camera?:"phone"|"laptop"|null
   has_controller?:boolean
-  controller?: {state:string, logical_output:number, session:number, ack:number, boot:number, expiries:number|null, origin?:string}|null
+  controller?: {state:string, logical_output:number, session:number, ack:number, seq:number, boot:number, expiries:number|null, origin?:string}|null
   run_id: string, connected: boolean, current: Row | null, last_ms: number | null,
   chart: Point[], incidents: Incident[], gaps: number
 }
@@ -38,7 +43,8 @@ export function useTelemetry() {
   const [frame, set] = useState<Frame | null>(null)
   useEffect(() => {
     let closed = false, ws: WebSocket, expiry: number, retry: number
-    const lost = () => set(f => f && ({...f, connected: false, current: null, controller:null, chart: []}))
+    const lost = () => set(f => f && ({...f, connected: false, current: null, controller:null,
+      chart: [], fusion:null, timeline:[]}))
     function connect() {
       ws = new WebSocket("ws://" + location.host + "/api/v1/telemetry")
       ws.onmessage = event => {

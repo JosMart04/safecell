@@ -6,6 +6,7 @@
 #include <string.h>
 #include "sc_fusion.h"
 #include "sc_prediction.h"
+#include "sc_context.h"
 #ifdef __QNXNTO__
 #include "sc_ipc.h"
 
@@ -27,14 +28,17 @@ static int report(int coid, const observation_t *o, const fusion_result_t *r, ui
 }
 #endif
 
-static int parse(char *line, observation_t *o)
+static int parse(char *line, observation_t *o, context_input_t *aux, bool *paired)
 {
     int *fields[] = {&o->mode,&o->session,&o->seq,&o->now,&o->capture,&o->captured,
         &o->quality,&o->calibrated,&o->zone_x,&o->zone_y,&o->zone_w,&o->zone_h,
-        &o->mouse,&o->counts,&o->microns,&o->photo,&o->action,&o->hands};
+        &o->mouse,&o->counts,&o->microns,&o->photo,&o->action,&o->hands,
+        &aux->motion,&aux->sequence,&aux->gap,&aux->view,&aux->skew};
     char *token = strtok(line, " \n");
     if (!token) return 0;
-    o->tracked = !strcmp(token,"SC4");
+    *paired = !strcmp(token,"SC5");
+    int header = *paired ? 23 : 18;
+    o->tracked = *paired || !strcmp(token,"SC4");
     if (!o->tracked && strcmp(token,"SC3")) return 0;
     int stride = o->tracked ? 43 : 42;
     int count = 0;
@@ -43,10 +47,10 @@ static int parse(char *line, observation_t *o)
         errno = 0;
         long n = strtol(token, &end, 10);
         if (*end || errno || n < INT_MIN || n > INT_MAX) return 0;
-        if (count < 18) *fields[count] = (int)n;
+        if (count < header) *fields[count] = (int)n;
         else {
-            int hand = (count - 18)/stride;
-            int i = (count - 18)%stride - (int)o->tracked;
+            int hand = (count - header)/stride;
+            int i = (count - header)%stride - (int)o->tracked;
             if (hand >= SC_MAX_HANDS) return 0;
             if (i < 0) {
                 if (n < 1 || (hand && n == o->track[0])) return 0;
@@ -59,13 +63,15 @@ static int parse(char *line, observation_t *o)
         }
         count++;
     }
-    return o->hands >= 0 && o->hands <= SC_MAX_HANDS && count == 18 + o->hands * stride;
+    return o->hands >= 0 && o->hands <= SC_MAX_HANDS && count == header + o->hands * stride &&
+           (!*paired || (o->mode == CAMERA && sc_context_valid(*aux)));
 }
 
 int main(int argc, char **argv)
 {
     fusion_t f = {0};
     trend_history_t history = {0};
+    context_history_t context = {0};
 #ifdef __QNXNTO__
     int coid = -1;
     uint64_t previous = 0;
@@ -83,6 +89,8 @@ int main(int argc, char **argv)
     char line[1024];
     while (fgets(line, sizeof line, stdin)) {
         observation_t o = {0};
+        context_input_t aux = {0};
+        bool paired = false;
         fusion_result_t r;
 #ifdef __QNXNTO__
         int last = f.capture;
@@ -91,7 +99,7 @@ int main(int argc, char **argv)
             int ch;
             while ((ch = getchar()) != '\n' && ch != EOF) {}
             puts("{\"error\":\"LENGTH\"}");
-        } else if (!parse(line, &o) || !sc_fuse(&f, &o, &r)) {
+        } else if (!parse(line, &o, &aux, &paired) || !sc_fuse(&f, &o, &r)) {
             puts("{\"error\":\"INVALID\"}");
         } else {
             uint32_t stream = 0;
@@ -115,15 +123,22 @@ int main(int argc, char **argv)
                          "\"reason\":\"%s\",\"track\":%d,\"gap_ms\":%d,\"eta_ms\":%s,\"ray\":%s}",
                          stream,p.trend,p.reason,p.track,p.gap,eta,ray);
             }
+            char detail[220]="";
+            if (paired) {
+                context_result_t c = sc_context(&context, &o, &r, p, aux);
+                snprintf(detail,sizeof detail,",\"context\":{\"activity\":\"%s\",\"views\":\"%s\","
+                         "\"dwell_ms\":%d,\"view_gap_ms\":%d,\"mouse_gap_ms\":%d,\"peer\":%d}",
+                         c.activity,c.views,c.dwell,aux.skew,aux.gap,aux.view);
+            } else context = (context_history_t){0};
             char position[24]="null", distance[24]="null";
             if (r.position_known) snprintf(position,sizeof position,"%d",r.position_um);
             if (r.distance >= 0) snprintf(distance,sizeof distance,"%d",r.distance);
             printf("{\"session\":%d,\"seq\":%d,\"capture\":%d,\"age\":%d,"
                    "\"vision\":\"%s\",\"distance\":%s,\"motion\":\"%s\","
                    "\"reference\":\"%s\",\"counts\":%d,\"position_um\":%s,"
-                   "\"reverse\":%s,\"state\":\"%s\",\"first\":\"%s\",\"fault\":\"%s\"%s}\n",
+                   "\"reverse\":%s,\"state\":\"%s\",\"first\":\"%s\",\"fault\":\"%s\"%s%s}\n",
                    o.session,o.seq,o.capture,r.age,r.vision,distance,r.motion,r.reference,
-                   r.counts,position,r.reverse?"true":"false",r.state,r.first,r.fault,extra);
+                   r.counts,position,r.reverse?"true":"false",r.state,r.first,r.fault,extra,detail);
         }
         fflush(stdout);
     }

@@ -20,7 +20,9 @@ static inline int format(char *buf, size_t size, const status_t *s, const record
         "\"denied\":%u,\"malformed\":%u,\"ticks\":%u,\"disconnects\":%u,"
         "\"event\":\"%s\",\"event_session\":%u,\"event_seq\":%u,\"value\":%d,"
         "\"capture\":%" PRIu64 ",\"generation\":%" PRIu64 ",\"vision\":\"%s\",\"vision_capture\":%u,"
-        "\"vision_stream\":%u,\"trigger\":\"%s\"}\n",
+        "\"vision_stream\":%u,\"trigger\":\"%s\","
+        "\"requests\":%u,\"heartbeats\":%u,\"observations\":%u,\"detachments\":%u,"
+        "\"senders\":[[%d,%d],[%d,%d],[%d,%d],[%d,%d],[%d,%d],[%d,%d],[%d,%d]]}\n",
         s->id, s->time_ms, s->session, s->seq, sc_state_name(s->a), sc_reason_name(s->reason_a),
         sc_state_name(s->b), sc_reason_name(s->reason), sc_reason_name(s->first),
         s->b == SC_RUNNING, s->renew, s->stop, s->source_lost, sample, hb, s->limit,
@@ -30,6 +32,14 @@ static inline int format(char *buf, size_t size, const status_t *s, const record
         r ? r->event.session : 0,
         r ? r->event.seq : 0, r ? r->event.value : 0, r ? r->capture_ms : 0,
         s->generation, vision[s->vision], s->vision_capture, s->vision_stream,
-        r ? triggers[r->trigger] : "STATUS");
+        r ? triggers[r->trigger] : "STATUS",
+        s->requests, s->heartbeats, s->observations, s->detachments,
+        s->sender[SELF].pid, s->sender[SELF].priority,
+        s->sender[INPUT].pid, s->sender[INPUT].priority,
+        s->sender[BEAT].pid, s->sender[BEAT].priority,
+        s->sender[EYE].pid, s->sender[EYE].priority,
+        s->sender[OPERATOR].pid, s->sender[OPERATOR].priority,
+        s->sender[READER].pid, s->sender[READER].priority,
+        s->sender[RESOURCE].pid, s->sender[RESOURCE].priority);
 }
 #endif

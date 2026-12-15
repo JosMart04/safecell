@@ -6,6 +6,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <signal.h>
+#include <sched.h>
 #include <secpol/secpol.h>
 #include <sys/trace.h>
 #include "sc_ipc.h"
@@ -152,6 +153,13 @@ static bool operator_action(int32_t action)
            action == SC_EV_RELEASE || action == SC_EV_SESSION;
 }
 
+/* Kernel-supplied metadata from a successful request. No process polling
+ * or additional messages in the receive loop. These are last-seen IDs. */
+static void note(int index, const struct _msg_info *info)
+{
+    state.sender[index] = (last_sender_t){info->pid, info->priority};
+}
+
 static int handle(request_t m, struct _msg_info *info, uint64_t now)
 {
     secpol_permission_t *need = permission(m.type);
@@ -162,7 +170,14 @@ static int handle(request_t m, struct _msg_info *info, uint64_t now)
     }
     if (m.type != SAMPLE && (!m.time_ms || m.time_ms > now ||
                               now - m.time_ms >= SC_TIMEOUT_MS)) return ETIMEDOUT;
-    if (m.type == VISION) return vision_input(m, info, now);
+    if (m.type == VISION) {
+        int result = vision_input(m, info, now);
+        if (result == EOK) {
+            note(EYE, info);
+            ++state.observations;
+        }
+        return result;
+    }
     if (m.type != SAMPLE && m.type != COMMAND && (m.value || m.seq)) return EINVAL;
     if (m.type != COMMAND && m.type != HISTORY && m.cursor) return EINVAL;
     if (m.type != SAMPLE && m.type != COMMAND && m.type != REGISTER && m.session) return EINVAL;
@@ -177,9 +192,12 @@ static int handle(request_t m, struct _msg_info *info, uint64_t now)
     case SAMPLE:
         if (info->scoid != source || info->pid != producer) return EPERM;
         if (!m.seq) return EINVAL;
+        note(INPUT, info);
         feed((sc_event_t){SC_EV_SAMPLE, m.session, m.seq, m.value}, now, m.time_ms, INPUT_EVENT);
         break;
     case HEARTBEAT:
+        note(BEAT, info);
+        ++state.heartbeats;
         feed((sc_event_t){.type = SC_EV_HEARTBEAT}, now, 0, INPUT_EVENT);
         break;
     case COMMAND:
@@ -192,11 +210,16 @@ static int handle(request_t m, struct _msg_info *info, uint64_t now)
         if (m.value == SC_EV_SESSION) {
             if (source != -1 || !state.source_lost || m.seq <= state.session) return EINVAL;
         } else if (m.seq) return EINVAL;
+        note(OPERATOR, info);
         ++state.generation;
         feed((sc_event_t){.type = m.value, .session = m.seq}, now, 0, INPUT_EVENT);
         break;
     case HISTORY:
         if (m.cursor > state.id) return ERANGE;
+        note(READER, info);
+        break;
+    case STATUS:
+        note(RESOURCE, info);
         break;
     }
     return EOK;
@@ -232,6 +255,7 @@ static void serve(int chid)
                 ++state.ticks;
                 feed((sc_event_t){.type = SC_EV_TICK}, now, 0, TIMER_PULSE);
             } else if (rx.pulse.code == _PULSE_CODE_DISCONNECT) {
+                ++state.detachments;
                 if (camera == rx.pulse.scoid) {
                     camera = -1;
                     ++state.generation;
@@ -255,6 +279,7 @@ static void serve(int chid)
             continue;
         }
         ssize_t reply = rx.type == HISTORY ? sizeof(page_t) : sizeof(status_t);
+        ++state.requests;
         if (info.msglen != sizeof(request_t) || info.srcmsglen != sizeof(request_t) ||
             info.dstmsglen != reply) {
             ++state.malformed;
@@ -295,6 +320,9 @@ int main(int argc, char **argv)
     pair_init(&pair, limit);
     state.limit = limit;
     state.generation = now_ms();
+    struct sched_param param;
+    if (sched_getparam(0, &param) == -1) return 1;
+    state.sender[SELF] = (last_sender_t){getpid(), param.sched_priority};
     refresh(now_ms());
 
     /* Omitting _NTO_CHF_UNBLOCK lets a sender time out independently even

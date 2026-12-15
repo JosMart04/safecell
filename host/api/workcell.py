@@ -12,7 +12,7 @@ from fastapi import WebSocket, WebSocketDisconnect
 import numpy as np
 
 from host.vision.detector import Detector, Tracker, demo_frames
-from host.vision.observations import Observation, exercise, DEFAULT_ZONE, LENGTH
+from host.vision.observations import Observation, comparison, exercise, DEFAULT_ZONE, LENGTH
 
 WIDTH, HEIGHT = 640, 480
 FRAME_BYTES = WIDTH * HEIGHT * 4 + 8
@@ -36,7 +36,7 @@ async def guest(command, guarded=False):
                 raise ValueError("Unmatched QNX reply")
             return {**result, "hands": obs.hands, "zone": obs.zone, "photo": obs.photo,
                     "quality": ("UNAVAILABLE", "UNCERTAIN", "VISIBLE")[obs.quality],
-                    "captured_ms": obs.captured, "schema_version": 2 if obs.tracked else 1,
+                    "captured_ms": obs.captured, "schema_version": 3 if obs.context else 2 if obs.tracked else 1,
                     "processor": "QNX", "origin": ("REPLAY", "CLIP", "CAMERA", "BENCH")[obs.mode]}
         yield send
     finally:
@@ -53,6 +53,23 @@ def zone_from(query):
     if len(xs) != 4 or min(xs) < 0 or min(xs[2:]) < 10 or xs[0]+xs[2] > WIDTH or xs[1]+xs[3] > HEIGHT:
         raise ValueError("Invalid projected zone")
     return xs
+
+
+async def compare(socket, send):
+    # A single finite run in the unprivileged observer process. SC5 uses
+    # camera geometry but its inputs here are generated, including the peer.
+    for trial in range(6):
+        for step in range(20):
+            started = monotonic()
+            obs = comparison(trial, step)
+            row = await send(obs)
+            if row["state"] != "ADVISORY" or row["vision_stream"]:
+                raise ValueError("Expected observer isolation")
+            row.update(origin="REPLAY", step=step, length=20,
+                       motion=("UNAVAILABLE","PAUSED","FORWARD","REVERSE")[obs.context[0]])
+            await socket.send_json(row)
+            await asyncio.sleep(max(0, .1 - (monotonic()-started)))
+    await socket.close()
 
 
 async def replay(socket, send):
@@ -82,7 +99,7 @@ def infer(detector, tracker, frame, clip, timestamp):
 
 
 async def visual(socket, send, detector, guarded=False, publish=None, secondary=False,
-                 record=None, recent_motion=None):
+                 record=None, recent_motion=None, pair=None, peer=None):
     zone = zone_from(socket.query_params)
     mode = socket.query_params.get("source")
     if mode not in ("clip", "camera") or (guarded and mode != "camera"):
@@ -126,11 +143,14 @@ async def visual(socket, send, detector, guarded=False, publish=None, secondary=
             last_capture = timestamp
             obs = Observation(1, seq, last_observed, capture, timestamp, hands,
                               mode=1 if clip else 2, quality=quality, calibrated=calibrated,
-                              zone=zone, photo=-1, mouse=0, tracked=True)
+                              zone=zone, photo=-1, mouse=0, tracked=True,
+                              context=pair(start, motion) if pair else None)
             result = await send(obs)
             if guarded and result["state"] != "SUPERVISED":
                 raise ValueError("QNX supervision unavailable")
             result.update(image=image, skipped=capture-previous-1 if previous else 0)
+            if peer:
+                peer(result, start)
             if record:
                 result["workpiece"] = motion
                 record(result)
@@ -165,7 +185,7 @@ def attach(app, command, guard=None, monitor=None):
     @app.websocket("/api/v1/workcell/{channel}")
     async def stream(socket: WebSocket, channel: str):
         if (socket.headers.get("origin") != "http://" + socket.headers["host"] or
-                channel not in ("replay", "vision") or slots.locked()):
+                channel not in ("replay", "vision", "comparison") or slots.locked()):
             await socket.close(code=1008)
             return
         await socket.accept()
@@ -174,6 +194,8 @@ def attach(app, command, guard=None, monitor=None):
                 async with guest(command) as send:
                     if channel == "replay":
                         await replay(socket, send)
+                    elif channel == "comparison":
+                        await compare(socket, send)
                     else:
                         await visual(socket, send, detector)
             except WebSocketDisconnect:

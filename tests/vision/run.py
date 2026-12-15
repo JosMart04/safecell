@@ -29,6 +29,28 @@ def predictions(process):
     # Compare the same points under both protocols. Prediction never changes observed geometry.
     legacy = run([replace(f,tracked=False) for f in toward])
     assert all(all(r[k] == v for k,v in old.items()) for r,old in zip(seen,legacy))
+    for direction, label in enumerate(("INDEPENDENT REACH", "COORDINATED MOTION", "DIVERGING MOTION"), 1):
+        paired = run([replace(f, context=(direction, f.seq, 50, 3, 100)) for f in toward])
+        assert paired[2]["context"]["activity"] == label
+        assert paired[2]["context"]["views"] == "BOTH VIEWS TRACKING"
+        assert paired[-1]["context"]["views"] == "CROSS-VIEW DISAGREEMENT"
+        assert all(all(r[k] == v for k,v in old.items()) for r,old in zip(paired,seen))
+    near = [replace(frame(i, [(7,400,240)]), context=(0,0,-1,4,10)) for i in range(11)]
+    dwell = run(near)
+    assert dwell[-1]["context"]["activity"] == "PROLONGED PROXIMITY"
+    assert dwell[-1]["context"]["views"] == "CROSS-VIEW AGREEMENT"
+    assert dwell[-2]["context"]["activity"] == "INSUFFICIENT CONTEXT"
+    assert run(near[:5]+near[9:])[-1]["context"]["dwell_ms"] == 100
+    for peer, gap, label in [(0,-1,"PRIMARY ONLY"), (1,-1,"SECONDARY VIEW LOST"),
+                             (3,200,"TEMPORAL MISMATCH"), (3,350,"SECONDARY VIEW LOST")]:
+        obs = [replace(f, context=(2,1,10,peer,gap)) for f in toward[:3]]
+        result = run(obs)[-1]["context"]
+        assert result["views"] == label and result["activity"] == "INSUFFICIENT CONTEXT"
+    lost = run([replace(f, hands=[], context=(2,f.seq,10,3,100)) for f in toward[:3]])[-1]
+    assert lost["context"]["activity"] == "VISIBILITY DEGRADED"
+    assert lost["context"]["views"] == "PRIMARY VIEW UNCERTAIN"
+    assert run([replace(toward[0],context=(0,0,-1,9,0))]) == [{"error":"INVALID"}]
+    print("PASS  SC5 motion, dwell, gaps, mismatched views and unchanged primary decisions")
     tangential = [frame(i, [(1,330+i*20,190)]) for i in range(5)]
     assert all(r["prediction"]["eta_ms"] is None for r in run(tangential))
     swapped = [frame(i, [(1,290+i*20,240),(2,570+i*10,225)][::(-1 if i%2 else 1)]) for i in range(3)]

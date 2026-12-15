@@ -32,9 +32,10 @@ class Guest:
             raise AssertionError(f"{command} expected {expected}, got {row}")
         return row
 
-    def start(self):
+    def start(self, supervised=False):
         self.session = 1
-        self.run("on -T sc_supervisor_t -p 20 ./sc-supervisor -S 300 </dev/null >supervisor.log 2>&1 & "
+        guard = " --supervised" if supervised else ""
+        self.run(f"on -T sc_supervisor_t -p 20 ./sc-supervisor -S 300{guard} </dev/null >supervisor.log 2>&1 & "
                  "supervisor=$!; sleep 0.5; grep 'sc_supervisor_t -> sc_supervisor_t__run' supervisor.log")
         self.status(permit=0, reason="BOOT")
 

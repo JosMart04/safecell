@@ -20,8 +20,9 @@ int main(int argc, char **argv)
             if (page.skipped) printf("{\"gap\":%u}\n", page.skipped);
             for (uint32_t i = 0; i < page.count; ++i) {
                 const record_t *r = &page.rows[i];
-                char buf[1024];
-                format(buf, sizeof buf, &r->status, r);
+                char buf[1536];
+                int len = format(buf, sizeof buf, &r->status, r);
+                if (len < 0 || (size_t)len >= sizeof buf) return 4;
                 fputs(buf, stdout);
                 cursor = r->status.id;
             }

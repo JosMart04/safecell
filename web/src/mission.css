@@ -1,0 +1,72 @@
+.mission,.fault-console {display:grid;gap:18px;margin-bottom:22px}
+.mission-flow,.fault-toolbar {display:flex;align-items:center;justify-content:space-between;gap:18px}
+.mission-flow {background:linear-gradient(105deg,#12262a,#131d26 50%,#121920)}
+.mission-flow>div {display:grid;gap:6px}
+.mission-flow small,.fault-card .heading {font:600 11px/1.4 "Segoe UI",sans-serif;letter-spacing:.8px;color:#9ab0c3}
+.mission-flow b {font-size:21px;font-variant-numeric:tabular-nums}
+.mission-flow>svg {color:#629a94}
+.mission-flow span,.mission-stats span,.mission-caption,.mission-event span,.mission-event small,
+.fault-console p,.fusion-context p {font-size:13px;line-height:1.5;color:var(--dim)}
+.mission-stats,.mission-duo,.fault-cards {display:grid;gap:14px}
+.mission-stats {grid-template-columns:repeat(6,minmax(0,1fr))}
+.mission-stats>div {padding:15px;background:#10181f;border:1px solid var(--line);border-radius:10px}
+.mission-stats b {display:block;font:600 20px/1.5 monospace;color:var(--mint);overflow-wrap:anywhere}
+.mission-duo {grid-template-columns:repeat(2,minmax(0,1fr))}
+.mission-caption {margin-top:12px}
+.mission-list {overflow:auto}
+.mission-list table {border-collapse:collapse;text-align:left;width:100%;margin-top:14px}
+.mission-list th {color:var(--dim);font-weight:500;font-size:12px}
+.mission-list :is(td,th) {border-bottom:1px solid var(--line);padding:8px 10px 8px 0}
+.mission-list code,.mission-event span,.mission-event small {display:block;font-size:11px;color:var(--dim)}
+.mission-list code {margin-top:2px}
+.mission-event {display:grid;grid-template-columns:20% 48% 32%;align-items:center;border-bottom:1px solid var(--line);padding:11px 0;font-size:13px;overflow-wrap:anywhere}
+.mission-event>div:last-child {text-align:right}
+.fault-cards {grid-template-columns:repeat(4,minmax(0,1fr))}
+.fault-card {display:flex;flex-direction:column;align-items:start;gap:11px;padding:18px}
+.fault-card .heading {width:100%;font-size:10px;height:auto;gap:6px}
+.fault-card .heading b {white-space:nowrap}
+.fault-card.pass b {color:var(--mint)}
+.fault-card.fail b,.fault-card.blocked b {color:var(--red)}
+.fault-card.running,.fault-card.booting {border-color:var(--amber)}
+.fault-card .secondary {margin-top:auto;min-height:34px}
+.fault-toolbar .primary {white-space:nowrap}
+.fault-toolbar h2 {flex-wrap:wrap}
+.fault-toolbar .mint {font-size:13px}
+.fault-toolbar p {margin-top:6px}
+.fault-observed {display:flex;align-items:flex-start;gap:9px;padding:10px;background:#0b1219;border-radius:7px;width:100%}
+.fault-observed svg {margin-top:2px}
+.fault-card.pass .fault-observed {color:#a7d9cd}
+.fusion-context strong {display:block;font-size:13px;margin:12px 0 3px;letter-spacing:.3px}
+.fusion-context p {font-size:12px}
+.comparison {display:grid;grid-template-columns:minmax(0,1.6fr) minmax(260px,1fr);gap:20px;align-items:center;margin-top:20px}
+.comparison-scene {background:#0b1219;border-radius:10px;min-height:125px}
+.comparison-scene svg {display:block;width:100%;height:auto}
+.comparison p,.comparison small {color:var(--dim);line-height:1.45;font-size:13px;margin:10px 0}
+.comparison small {font-size:11px;letter-spacing:1px}
+.comparison h2 {margin-top:10px}
+.comparison input {display:block;accent-color:var(--mint);width:100%;margin:12px 0}
+.comparison button {margin:4px 6px 0 0}
+@media(max-width:800px){.comparison{grid-template-columns:minmax(0,1fr)}}
+.spin {animation:sc-rotate 1s linear infinite}
+@keyframes sc-rotate {to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.spin{animation:none}}
+@media(max-width:1190px){
+  .fault-cards {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .bar {gap:1.5%}
+  nav {gap:14px}
+}
+@media(min-width:891px) and (max-width:1060px){nav button .lucide{display:none}}
+@media(max-width:950px){
+  .mission-duo {grid-template-columns:minmax(0,1fr)}
+  .mission-stats {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .mission-flow {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .mission-flow>svg {display:none}
+}
+@media(max-width:640px){
+  .mission,.fault-console,.fault-cards {grid-template-columns:minmax(0,1fr)}
+  .mission-stats {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .mission-stats>div {padding:10px}
+  .mission-flow b,.mission-stats b {font-size:16px}
+  .mission-event {font-size:11px;grid-template-columns:23% 45% 32%}
+  .fault-toolbar {flex-wrap:wrap}
+}

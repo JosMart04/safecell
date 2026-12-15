@@ -50,6 +50,7 @@ class Monitor:
         self.lock = Lock()
         self.run = token_hex(6)
         self.events = deque(maxlen=4096)
+        self.timeline = deque(maxlen=10)
         self.incidents = deque(maxlen=8)
         self.updated = None
         self.gaps = 0
@@ -68,7 +69,7 @@ class Monitor:
         # QNX stream ID prevents capture-number reuse across reconnects.
         with self.lock:
             slot = self.frame_slot(row["vision_stream"], row["capture"])
-            slot.update(channel=channel, workpiece=row.get("workpiece"), **{k: row[k] for k in (
+            slot.update(channel=channel, workpiece=row.get("workpiece"), context=row.get("context"), **{k: row[k] for k in (
                 "capture", "captured_ms", "vision", "distance", "quality", "zone",
                 "hands", "prediction", "skipped")})
 
@@ -96,13 +97,20 @@ class Monitor:
                         item["gaps"] += event.get("gap", 1)
                 self.updated = None
                 self.events.clear()
+                self.timeline.clear()
                 return
             prev = self.events[-1] if self.events else None
             if prev and (event["id"] != prev["id"] + 1 or event["ms"] < prev["ms"]):
                 self.gaps += max(1, event["id"] - prev["id"] - 1)
                 self.events.clear()
+                self.timeline.clear()
                 prev = None
             event = self.annotate(event, prev)
+            if (not prev or any(prev.get(k) != event.get(k) for k in
+                                ("b", "reason", "a", "vision", "rejected", "denied", "malformed", "lost"))
+                    or event["event"] in ("START", "RESET", "SESSION", "RELEASE", "ESTOP")):
+                self.timeline.appendleft({k: event.get(k) for k in (
+                    "id", "ms", "trigger", "event", "a", "b", "reason", "permit", "vision")})
             self.events.append(event)
             self.updated = monotonic()
             ms = event["ms"]
@@ -162,7 +170,11 @@ class Monitor:
                         chart.append([row["ms"], row["sample"], row["heartbeat"]])
                     if len(recent) < 6 and row["event"] in ("START", "RESET", "SESSION", "RELEASE", "ESTOP"):
                         recent.append([row["ms"], row["event"], row["b"]])
+            current_frame = (latest.get("_frame") or {}) if latest and latest.get("vision") not in (
+                "STALE", "WAITING", "OFF") else {}
             return {"run_id": self.run, "mode": "SIMULATION",
+                    "fusion": current_frame.get("context"),
+                    "timeline": list(self.timeline) if online else [],
                     "origin": "MIXED" if self.profile == "SUPERVISED" or (self.board and not self.feedback) else "SIMULATED",
                     "profile": self.profile,
                     "has_controller": self.board is not None,
@@ -187,7 +199,10 @@ class Monitor:
                         if frame:
                             frames[key] = frame.copy()
                         motion = (frame or {}).get("workpiece") or {}
+                        context = (frame or {}).get("context") or {}
                         row.update(frame_key=key, camera=frame["channel"] if frame else None,
+                                   activity=context.get("activity"), views=context.get("views"),
+                                   view_gap_ms=context.get("view_gap_ms"), dwell_ms=context.get("dwell_ms"),
                                    mouse_x=motion.get("x"), mouse_direction=motion.get("direction"),
                                    mouse_receive_gap_ms=motion.get("receive_gap_ms"),
                                    trend=frame["prediction"]["trend"] if frame else None,
@@ -201,9 +216,14 @@ def application(monitor, static=True, observer=None, guard=None):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
 
+    def live_frame():
+        lab = getattr(guard, "lab", None)
+        return {**monitor.snapshot(), "primary_camera": guard.primary if guard else None,
+                "lab_running": bool(lab and lab.running)}
+
     @app.get(API + "/status")
     def status():
-        return {**monitor.snapshot(), "primary_camera": guard.primary if guard else None}
+        return live_frame()
 
     @app.get(API + "/sources")
     def sources():
@@ -260,7 +280,7 @@ def application(monitor, static=True, observer=None, guard=None):
         await socket.accept()
         try:
             while True:
-                await socket.send_json({**monitor.snapshot(), "primary_camera": guard.primary if guard else None})
+                await socket.send_json(live_frame())
                 await asyncio.sleep(0.2)
         except (WebSocketDisconnect, OSError):
             pass

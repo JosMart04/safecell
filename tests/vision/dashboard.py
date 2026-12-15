@@ -89,6 +89,20 @@ def camera_alerts():
     print("PASS  Default camera zone, approach, entry, withdrawal and obscured view")
 
 
+def comparison():
+    with channel("comparison") as ws:
+        rows = [json.loads(ws.recv(timeout=10)) for _ in range(120)]
+    assert all(r["state"]=="ADVISORY" and r["origin"]=="REPLAY" and r["processor"]=="QNX"
+               and not r["vision_stream"] for r in rows)
+    assert [rows[i]["context"]["activity"] for i in range(12,120,20)] == [
+        "COORDINATED MOTION","INDEPENDENT REACH","DIVERGING MOTION","PROLONGED PROXIMITY",
+        "VISIBILITY DEGRADED","INSUFFICIENT CONTEXT"]
+    assert [rows[i]["context"]["views"] for i in range(12,120,20)] == [
+        "BOTH VIEWS TRACKING","CROSS-VIEW DISAGREEMENT","TEMPORAL MISMATCH",
+        "CROSS-VIEW AGREEMENT","PRIMARY VIEW UNCERTAIN","SECONDARY VIEW LOST"]
+    print("PASS  Six synthetic motion and view comparisons, QNX advisory only")
+
+
 def guide():
     for key in ("bleeding", "safety", "part", "breathing", "dispatch", "support"):
         for mode in ("drill", "help"):
@@ -100,6 +114,6 @@ def guide():
 
 
 with ThreadPoolExecutor(max_workers=2) as pool:
-    jobs = [pool.submit(fn) for fn in (replay, clip, camera_fixture, camera_alerts, guide)]
+    jobs = [pool.submit(fn) for fn in (replay, clip, camera_fixture, camera_alerts, guide, comparison)]
     for job in jobs:
         job.result()

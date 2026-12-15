@@ -34,6 +34,7 @@ def check_mouse(laptop):
             motion = (laptop.last or {}).get("workpiece")
             if motion and motion["x"] == -5:
                 assert motion["receive_gap_ms"] < 200
+                assert laptop.last["context"]["mouse_gap_ms"] == motion["receive_gap_ms"]
                 break
             mouse.send(json.dumps(dict(device=0, x=-5, y=1, reports=4, connected=True)))
             mouse.recv(timeout=3)
@@ -60,6 +61,15 @@ def preview(view, label=None):
     raise AssertionError("No matching USB preview")
 
 
+def expect_view(camera, label):
+    until = monotonic() + 5
+    while monotonic() < until:
+        if (camera.last or {}).get("context", {}).get("views") == label:
+            return
+        sleep(.02)
+    raise AssertionError((label, (camera.last or {}).get("context")))
+
+
 def verify():
     initial = get()
     assert initial["profile"] == "SUPERVISED" and not initial["primary_camera"]
@@ -72,16 +82,19 @@ def verify():
         with laptop.stream(), phone.stream(phone=True):
             assert laptop.owner and not phone.owner
             assert preview(view, "HAND TRACKED")["state"] == "ADVISORY"
+            expect_view(laptop, "BOTH VIEWS TRACKING")
             laptop.arm()
             check_mouse(laptop)
             phone.view = "entry"
             assert preview(view, "ZONE ENTRY")["state"] == "ADVISORY"
+            expect_view(laptop, "CROSS-VIEW DISAGREEMENT")
             assert get()["primary_camera"] == "laptop"
             row = wait(lambda r,b: r["vision"] == "TRACKED" and r["permit"] and b["logical_output"])
             action("RESET", row, phone.owner, 403, True)
             phone.view = "pause"
             sleep(.5)
             preview(view)
+            expect_view(laptop, "SECONDARY VIEW LOST")
             assert get()["permit"] == 1
             laptop.view = "entry"
             stopped("ZONE_ENTRY")
@@ -98,6 +111,7 @@ def verify():
             while monotonic() < until and (not laptop.last or laptop.last["vision"] != "ZONE ENTRY"):
                 sleep(.05)
             assert laptop.last["vision"] == "ZONE ENTRY" and get()["permit"] == 1
+            expect_view(phone, "CROSS-VIEW DISAGREEMENT")
             phone.view = "entry"
             assert preview(view, "ZONE ENTRY")["state"] == "SUPERVISED"
             stopped("ZONE_ENTRY")

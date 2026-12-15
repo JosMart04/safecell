@@ -144,4 +144,6 @@ These checks exercise SafeCell logic with injected time. Native kernel timer del
 
 ## Supervised simulator
 
+The [engineering showcase](showcase.md) adds QNX observation comparisons, native sender metadata and eight interactive fault experiments. The desktop console keeps the main run and experimental results separate. Inspect the [guest classifier](../src/core/sc_context.c), [native receive loop](../src/qnx/supervisor/sc_supervisor.c) and [isolated runner](../tools/qnx/fault_lab.py).
+
 Follow [the supervised demonstration](supervised.md) to run a second, live-clock test. The [integration test](../tests/controller/supervised.py) uses local OpenCV Zoo pixels, verifies the QNX fusion response, and checks the recorded `ZONE_ENTRY` event against the capture ID. It reads the guest permit and simulator output independently. The crossing keeps A running while B locks. It also exercises a paused stream, missing visibility, disconnect, refusal of stale commands and explicit recovery.

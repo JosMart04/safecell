@@ -9,6 +9,7 @@ type Hand = {points:Joint[], confidence?:number}
 export type Prediction = {trend:string, reason:string, track:number, gap_ms:number,
   eta_ms:number|null, ray:[number,number,number,number]|null}
 export type Result = {
+  context?:{activity:string,views:string,dwell_ms:number,view_gap_ms:number,mouse_gap_ms:number,peer:number}|null
   prediction?:Prediction
   workpiece?:{direction:string,x:number,y:number,seq:number,receive_gap_ms:number}|null
   seq:number, session:number, step:number, length:number, origin:string, state:string, first:string,
@@ -319,7 +320,7 @@ export function Preview({expanded,guard}:{expanded:boolean,guard?:Frame}) {
       <video hidden={!stream} autoPlay muted playsInline ref={video} aria-label={phone?"USB camera preview":"Laptop camera preview"}/>
       {!stream && data?.image && <img src={"data:image/jpeg;base64,"+data.image} alt="OpenCV Zoo sample video"/>}
       {idle?<div className="guard-idle"><CameraOff/><span>Camera is off</span>
-        <button className="primary" disabled={pending} onClick={()=>void toggle()}><Camera/>{pending?"Requesting…":"Enable camera"}</button>
+        <button className="primary" disabled={pending||guard?.lab_running} onClick={()=>void toggle()}><Camera/>{guard?.lab_running?"Fault lab running":pending?"Requesting…":"Enable camera"}</button>
         <button className="secondary" disabled={pending} onClick={()=>{note("");playExample(true)}}>Play example clip</button></div>:
         !stream && !data?.image && <span>{stalled?"No feed":"Connecting to QNX…"}</span>}
       <svg viewBox="0 0 640 480" aria-label="Projected camera zone and hand landmarks">
@@ -339,7 +340,7 @@ export function Preview({expanded,guard}:{expanded:boolean,guard?:Frame}) {
     {!idle && !mini && <Outlook row={data}/>}
     {!idle && <div className="preview-actions">
       {example && <button className="secondary" onClick={()=>{playExample(false);set(null);move(baseZone);edit(false)}}>Stop clip</button>}
-      <button className="secondary" disabled={pending} onClick={()=>void toggle()}>
+      <button className="secondary" disabled={pending||(!stream && guard?.lab_running)} onClick={()=>void toggle()}>
         {stream?<CameraOff/>:<Camera/>}{stream?"Stop camera":pending?"Requesting…":"Enable camera"}</button>
       {stream && !mini && <button className="secondary" aria-pressed={sound}
         onClick={()=>sound?enableSound(false):soundOn()}>{sound?<Volume2/>:<VolumeX/>}{sound?"Mute":"Sound"}</button>}
@@ -406,6 +407,55 @@ function Schematic({row}:{row:Result}) {
       {track && <path d={`M105 300H${front}M105 294V306M${front} 294V306`} stroke="#5ce1bc" strokeWidth="2"/>}
     </g>
   </svg>
+}
+
+export function Comparison(){
+  const [rows,setRows]=useState<Result[]>([])
+  const [choice,select]=useState<number|null>(null)
+  const [run,restart]=useState(0)
+  const [error,fail]=useState(false)
+  useEffect(()=>{
+    const ws=new WebSocket(address+"comparison")
+    let next=0
+    ws.onmessage=e=>{
+      const item:Result=JSON.parse(e.data)
+      if(item.origin!=="REPLAY" || item.state!=="ADVISORY" || !item.context ||
+         (item.session-1)*20+item.step!==next || next>=120){ws.close();return}
+      next++
+      setRows(old=>[...old,item])
+    }
+    ws.onclose=()=>{if(next!==120)fail(true)}
+    return ()=>{ws.onclose=null;ws.onmessage=null;ws.close()}
+  },[run])
+  const row=rows[choice??rows.length-1], c=row?.context
+  const x=row?.motion==="FORWARD"?row.step*6:row?.motion==="REVERSE"?114-row.step*6:57
+  function play(){setRows([]);select(null);fail(false);restart(n=>n+1)}
+  return <div className="comparison">
+    <div className="comparison-scene">
+      {row && <svg viewBox="0 115 640 310" role="img" aria-label="Synthetic projected hand and relative workpiece motion">
+        <rect x="375" y="149" width="215" height="266" rx="55" fill="#ffbd6012" stroke="#ffbd60" strokeDasharray="6 6"/>
+        <Zone box={row.zone} entry={false}/>
+        <Traces hands={row.hands}/><Projection prediction={row.prediction}/>
+        {row.motion!=="UNAVAILABLE" && <g transform={"translate("+x+" 0)"}>
+          <rect x="20" y="325" width="360" height="45" fill="#634a36" stroke="#d2a179" rx="5"/>
+          <path d="M40 336h210m-50 20h155m-250 0h60" stroke="#966b4a" strokeWidth="3"/>
+        </g>}
+        <path d="M0 375H640" stroke="#476176" strokeWidth="3"/>
+      </svg>}
+    </div>
+    <div><small>QNX ADVISORY · SYNTHETIC INPUTS · {row?.session??"—"} / 6</small>
+      <h2 className="mint">{error?"Replay interrupted":c?.activity??"Connecting to QNX…"}</h2>
+      <p>{c?.views}</p>
+      <p>Hand · {row?.vision??"—"}<br/>Mouse · {row?.motion??"—"}<br/>
+        Peer · {c?["None","Lost","Uncertain","Tracked","Warning","Entry"][c.peer]:"—"}
+        {c && c.view_gap_ms>=0?" · "+c.view_gap_ms+" ms gap":""}</p>
+      <p>Same approach, different motion. The last three scenes test dwell, visibility and missing inputs.</p>
+      <input aria-label="Review fusion frames" type="range" min={0} max={119} value={choice??Math.max(0,rows.length-1)}
+        onChange={e=>select(Math.min(rows.length-1,Number(e.target.value)))} disabled={!rows.length}/>
+      <button className="secondary" onClick={play}>Restart comparison</button>
+      {choice!==null && <button className="secondary" onClick={()=>select(null)}>Latest frame</button>}
+    </div>
+  </div>
 }
 
 export function Workcell() {
